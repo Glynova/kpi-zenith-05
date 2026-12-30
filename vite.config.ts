@@ -1,18 +1,37 @@
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import path from "node:path";
+import { defineConfig } from "vite";
+import viteReact from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import viteTsConfigPaths from "vite-tsconfig-paths";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { nitro } from "nitro/vite";
 
-export default defineConfig({
-  nitro: {
-    cloudflare: {
-      deployConfig: true,
-      nodeCompat: true,
-    },
-  },
-  hmrGate: false,
-  vite: {
+export default defineConfig(({ command }) => {
+  const isBuild = command === "build";
+  const nitroPreset = process.env.NITRO_PRESET || "node-server";
+
+  return {
     server: {
       host: "0.0.0.0",
       port: 3000,
       allowedHosts: true,
+    },
+    preview: {
+      host: "0.0.0.0",
+      port: 3000,
+    },
+    resolve: {
+      alias: {
+        "@": path.resolve(process.cwd(), "src"),
+      },
+      dedupe: [
+        "react",
+        "react-dom",
+        "react/jsx-runtime",
+        "react/jsx-dev-runtime",
+        "@tanstack/react-query",
+        "@tanstack/query-core",
+      ],
     },
     optimizeDeps: {
       include: [
@@ -21,32 +40,17 @@ export default defineConfig({
         "react-dom/client",
         "react/jsx-runtime",
         "react/jsx-dev-runtime",
-        "@google/genai",
-        "@radix-ui/react-checkbox",
-        "@radix-ui/react-dialog",
-        "@radix-ui/react-dropdown-menu",
-        "@radix-ui/react-label",
-        "@radix-ui/react-popover",
-        "@radix-ui/react-select",
-        "@radix-ui/react-slot",
-        "@radix-ui/react-switch",
-        "@radix-ui/react-tabs",
-        "@supabase/supabase-js",
-        "@tanstack/react-query",
-        "@tanstack/react-router > @tanstack/react-store",
-        "@zxing/browser",
-        "@zxing/library",
-        "class-variance-authority",
-        "clsx",
-        "firebase/app",
-        "firebase/auth",
-        "lucide-react",
-        "recharts",
-        "sonner",
-        "tailwind-merge",
-        "xlsx",
-        "zod",
       ],
+      ignoreOutdatedRequests: true,
     },
-  },
+    plugins: [
+      viteTsConfigPaths({
+        projects: ["./tsconfig.json"],
+      }),
+      tailwindcss(),
+      tanstackStart(),
+      ...(isBuild ? [nitro({ preset: nitroPreset })] : []),
+      viteReact(),
+    ],
+  };
 });

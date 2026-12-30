@@ -30,8 +30,59 @@ export const GOOGLE_OAUTH_POPUP_MESSAGE_TYPES = {
 } as const;
 
 export const GOOGLE_OAUTH_POPUP_NAME = "daraven_google_auth";
+export const PENDING_OAUTH_NEXT_KEY = "daraven_pending_oauth_next";
 const GOOGLE_OAUTH_POPUP_TIMEOUT_MS = 3 * 60 * 1000;
 const GOOGLE_OAUTH_POPUP_POLL_MS = 400;
+
+export const ALLOWED_OAUTH_NEXT_PATHS = [
+  "/affiliate",
+  "/affiliate/signup",
+  "/dashboard",
+  "/onboarding",
+  "/cashier-home",
+  "/time-clock",
+  "/billing",
+] as const;
+
+export type AllowedOAuthNextPath = (typeof ALLOWED_OAUTH_NEXT_PATHS)[number];
+
+/** Restricts OAuth return paths to an exact allowlist of internal relative routes. */
+export function sanitizeOAuthNextPath(raw: string | null | undefined): AllowedOAuthNextPath | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || /[\\\s]/.test(trimmed)) {
+    return null;
+  }
+  const pathname = trimmed.split(/[?#]/)[0]?.replace(/\/+$/, "") || "/";
+  return (ALLOWED_OAUTH_NEXT_PATHS as readonly string[]).includes(pathname)
+    ? (pathname as AllowedOAuthNextPath)
+    : null;
+}
+
+export function storePendingOAuthNext(next: string | null | undefined): void {
+  if (typeof window === "undefined") return;
+  const safe = sanitizeOAuthNextPath(next);
+  try {
+    if (safe) {
+      window.sessionStorage.setItem(PENDING_OAUTH_NEXT_KEY, safe);
+    } else {
+      window.sessionStorage.removeItem(PENDING_OAUTH_NEXT_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function consumePendingOAuthNext(): AllowedOAuthNextPath | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_OAUTH_NEXT_KEY);
+    window.sessionStorage.removeItem(PENDING_OAUTH_NEXT_KEY);
+    return sanitizeOAuthNextPath(raw);
+  } catch {
+    return null;
+  }
+}
 
 export type GoogleOAuthPopupMessage =
   | {
@@ -74,6 +125,7 @@ export interface StartGoogleSignInDeps {
   onError?: (message: string) => void;
   popupTimeoutMs?: number;
   popupPollMs?: number;
+  next?: string | null;
 }
 
 const DEFAULT_UNCONFIGURED_MESSAGE =
@@ -113,6 +165,7 @@ export function buildGoogleCallbackUrl(
     invite?: string | null;
     ref?: string | null;
     popup?: boolean;
+    next?: string | null;
   } = {},
 ): string {
   const cleanOrigin = origin.replace(/\/$/, "");
@@ -126,6 +179,10 @@ export function buildGoogleCallbackUrl(
   }
   if (opts.popup) {
     params.set("popup", "1");
+  }
+  const safeNext = sanitizeOAuthNextPath(opts.next);
+  if (safeNext) {
+    params.set("next", safeNext);
   }
   const query = params.toString();
   return `${cleanOrigin}/auth/callback${query ? `?${query}` : ""}`;
@@ -388,10 +445,14 @@ export async function startGoogleSignIn(
   const pendingRef = getPendingRef();
   const inIframe = deps.isIframe ? deps.isIframe() : isEmbeddedInIframe();
 
+  const safeNext = sanitizeOAuthNextPath(deps.next);
+  storePendingOAuthNext(safeNext);
+
   const redirectUri = buildGoogleCallbackUrl(origin, {
     invite: pendingInvite,
     ref: pendingRef,
     popup: !deps.signInWithGoogle && inIframe,
+    next: safeNext,
   });
 
   let result: GoogleOAuthResult;
@@ -445,6 +506,12 @@ export async function startGoogleSignIn(
       replace: true,
     });
     return { status: "navigated", destination: `/invite/${pendingInvite}` };
+  }
+
+  const returnTarget = safeNext ?? consumePendingOAuthNext();
+  if (returnTarget) {
+    await navigate({ to: returnTarget, replace: true });
+    return { status: "navigated", destination: returnTarget };
   }
 
   const getDestination = deps.getDestination ?? postAuthDestination;

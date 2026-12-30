@@ -1,48 +1,54 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Lock } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { BrandIdentity } from "@/components/brand-logo";
-import { GoogleSignInButton } from "@/components/google-sign-in-button";
-import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
+import { AuthDivider, GoogleSignInButton } from "@/components/google-signin-button";
+import { GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
-import { normalizeAuthMode, type CanonicalAuthMode } from "@/lib/auth-flow-helpers";
-import { startGoogleSignIn } from "@/lib/google-auth";
+import { sanitizeOAuthNextPath, startGoogleSignIn } from "@/lib/google-auth";
 import { postAuthDestination } from "@/lib/post-auth";
 import { storeReferralCode } from "@/lib/referral-storage";
-import { extractErrorMessage } from "@/lib/setup-helpers";
 import { isSupabaseConfigured } from "@/lib/shop-store";
-import { signInLocalPreviewUser, signUpLocalPreviewUser } from "@/lib/tax/local-fallback";
 
 type AuthSearch = {
-  mode?: CanonicalAuthMode;
-  plan?: string;
+  mode?: "login" | "signup";
   ref?: string;
+  error?: string;
+  next?: string;
 };
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (search: Record<string, unknown>): AuthSearch => ({
-    mode: normalizeAuthMode(search.mode),
-    plan: typeof search.plan === "string" && search.plan.trim() ? search.plan.trim() : undefined,
+    mode: search.mode === "signup" ? "signup" : search.mode === "login" ? "login" : undefined,
     ref: typeof search.ref === "string" && search.ref.trim() ? search.ref.trim() : undefined,
+    error:
+      typeof search.error === "string" && search.error.trim() ? search.error.trim() : undefined,
+    next:
+      sanitizeOAuthNextPath(typeof search.next === "string" ? search.next : undefined) ?? undefined,
   }),
   component: AuthPage,
 });
 
 function AuthPage() {
-  const search = Route.useSearch();
   const navigate = useNavigate();
+  const search = Route.useSearch();
   const configured = isSupabaseConfigured();
 
-  const [mode, setMode] = useState<CanonicalAuthMode>(search.mode ?? "signin");
-  const [name, setName] = useState("");
+  const [mode, setMode] = useState<"login" | "signup">(search.mode ?? "login");
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(search.error ?? null);
+  const [emailSentMessage, setEmailSentMessage] = useState<string | null>(null);
 
-  const busy = loading || googleLoading;
+  useEffect(() => {
+    if (search.mode) setMode(search.mode);
+  }, [search.mode]);
 
   useEffect(() => {
     if (search.ref) {
@@ -51,156 +57,190 @@ function AuthPage() {
   }, [search.ref]);
 
   useEffect(() => {
-    const handlePageShow = () => {
-      setGoogleLoading(false);
+    if (search.error) {
+      setInlineError(search.error);
+    }
+  }, [search.error]);
+
+  useEffect(() => {
+    if (!configured) return;
+    let cancelled = false;
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (cancelled || !data.session) return;
+        const target = search.next ?? (await postAuthDestination());
+        if (!cancelled) {
+          navigate({ to: target, replace: true });
+        }
+      })
+      .catch(() => {
+        // stay on auth screen if session check fails
+      });
+    return () => {
+      cancelled = true;
     };
-    window.addEventListener("pageshow", handlePageShow);
-    return () => window.removeEventListener("pageshow", handlePageShow);
-  }, []);
+  }, [configured, navigate, search.next]);
 
   async function handleGoogleSignIn() {
-    if (busy) return;
+    setInlineError(null);
+    setEmailSentMessage(null);
     setGoogleLoading(true);
     try {
-      if (search.ref) {
-        storeReferralCode(search.ref);
-      }
-      const outcome = await startGoogleSignIn(
-        (opts) =>
-          navigate({
-            to: opts.to,
-            ...(opts.params ? { params: opts.params } : {}),
-            replace: opts.replace,
-          } as never),
-        {
-          onPreviewSignIn: async () => {
-            signInLocalPreviewUser({
-              email: email.trim() || "owner@daraven.local",
-              name: name.trim() || "Demo Owner",
-              forceCompleted: true,
-            });
-            toast.success("Signed in with Google (preview mode).");
-            await navigate({ to: "/dashboard", replace: true });
-            return { status: "navigated", destination: "/dashboard" };
-          },
-        },
-      );
+      const outcome = await startGoogleSignIn(navigate, {
+        next: search.next ?? null,
+        onError: (msg) => setInlineError(msg),
+      });
       if (outcome.status === "redirected") {
+        // Keep spinner active while browser navigates to Google.
         return;
       }
-      setGoogleLoading(false);
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
+      if (outcome.status === "unconfigured") {
+        setInlineError(
+          "Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to enable Google sign-in.",
+        );
+      }
+    } finally {
       setGoogleLoading(false);
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy) return;
-    const cleanEmail = email.trim();
+    setInlineError(null);
+    setEmailSentMessage(null);
 
     if (!configured) {
-      setLoading(true);
-      try {
-        if (mode === "signup") {
-          signUpLocalPreviewUser({
-            email: cleanEmail || "owner@daraven.local",
-            name: name.trim() || undefined,
-          });
-          toast.success("Preview workspace created.");
-          void navigate({ to: "/onboarding" });
-        } else {
-          signInLocalPreviewUser({
-            email: cleanEmail || "owner@daraven.local",
-            name: name.trim() || undefined,
-            forceCompleted: true,
-          });
-          toast.success("Signed in to preview workspace.");
-          void navigate({ to: "/dashboard" });
-        }
-      } finally {
-        setLoading(false);
-      }
+      setInlineError(
+        "Supabase is not configured yet. Add your project URL and publishable key to sign in.",
+      );
       return;
     }
 
-    if (!cleanEmail || !password) {
-      toast.error("Please enter your email and password.");
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setInlineError("Please enter your email address.");
+      return;
+    }
+    if (mode === "signup" && !fullName.trim()) {
+      setInlineError("Please enter your full name.");
+      return;
+    }
+    if (password.length < 6) {
+      setInlineError("Password must be at least 6 characters.");
       return;
     }
 
-    setLoading(true);
+    setSubmitting(true);
     try {
       if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({
+        const callbackUrl = `${window.location.origin}/auth/callback${
+          search.next ? `?next=${encodeURIComponent(search.next)}` : ""
+        }`;
+        const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
           options: {
-            data: name.trim() ? { full_name: name.trim() } : undefined,
-            emailRedirectTo: `${window.location.origin}/auth/callback`,
+            data: { full_name: fullName.trim() },
+            emailRedirectTo: callbackUrl,
           },
         });
         if (error) {
-          toast.error(error.message);
+          setInlineError(error.message || "Could not create your account.");
           return;
         }
-        toast.success("Check your email to confirm your account.");
-        void navigate({
-          to: "/check-email",
-          search: {
-            email: cleanEmail,
-            purpose: "signup",
-            ...(search.ref ? { ref: search.ref } : {}),
-          },
+        if (!data.session) {
+          setEmailSentMessage(
+            `We sent a confirmation link to ${cleanEmail}. Verify your email, then come back here to sign in.`,
+          );
+          toast.success("Account created! Check your email to confirm.");
+          return;
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
         });
-        return;
+        if (error) {
+          setInlineError(error.message || "Invalid email or password.");
+          return;
+        }
       }
 
-      const { error } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password,
-      });
-      if (error) {
-        toast.error(error.message);
-        return;
-      }
-      const dest = await postAuthDestination();
-      void navigate({ to: dest, replace: true });
+      const destination = search.next ?? (await postAuthDestination());
+      navigate({ to: destination, replace: true });
     } catch (err) {
-      toast.error(extractErrorMessage(err));
+      setInlineError(err instanceof Error ? err.message : "Could not complete sign-in.");
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   }
 
-  function handleContinuePreview() {
-    signInLocalPreviewUser({
-      email: email.trim() || "owner@daraven.local",
-      name: name.trim() || "Demo Owner",
-      forceCompleted: true,
-    });
-    toast.success("Opened local preview workspace.");
-    void navigate({ to: "/dashboard" });
-  }
+  const busy = submitting || googleLoading;
 
   return (
-    <div className="public-jakarta min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+    <div className="min-h-dvh bg-background px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-8 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-12">
       <div className="mx-auto w-full max-w-[440px] space-y-5">
-        <BackHeader title={mode === "signup" ? "Create account" : "Sign in"} backTo="/" />
-
-        <div className="flex justify-center">
-          <BrandIdentity size="md" />
+        <div className="flex flex-col items-center gap-3 text-center">
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <BrandIdentity />
+          </Link>
+          <div className="space-y-1">
+            <h1 className="shop-title-fluid font-display font-extrabold text-foreground">
+              {mode === "signup" ? "Create your Daraven account" : "Sign in to Daraven"}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {mode === "signup"
+                ? "Start your 14-day free trial. No credit card required."
+                : "Access your POS, inventory, payroll, and accounting workspace."}
+            </p>
+          </div>
         </div>
 
         <GroupCard className="space-y-4 p-5 sm:p-6">
-          <div className="grid grid-cols-2 gap-1 rounded-[10px] bg-muted p-1">
+          {!configured && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs leading-relaxed text-foreground">
+              <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" />
+              <span>
+                Supabase is not connected yet. Set <strong>VITE_SUPABASE_URL</strong> and{" "}
+                <strong>VITE_SUPABASE_PUBLISHABLE_KEY</strong> to enable live sign-in and Google
+                OAuth.
+              </span>
+            </div>
+          )}
+
+          {inlineError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive"
+            >
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>{inlineError}</span>
+            </div>
+          )}
+
+          {emailSentMessage && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-success/35 bg-success/10 p-3 text-xs leading-relaxed text-foreground"
+            >
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
+              <span>{emailSentMessage}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 rounded-xl border border-border bg-muted p-1">
             <button
               type="button"
-              disabled={busy}
-              onClick={() => setMode("signin")}
-              className={`h-9 rounded-[8px] text-sm font-semibold transition disabled:opacity-60 ${
-                mode === "signin"
+              onClick={() => {
+                setMode("login");
+                setInlineError(null);
+              }}
+              className={`min-h-[40px] cursor-pointer rounded-lg text-sm font-semibold transition ${
+                mode === "login"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
@@ -209,9 +249,11 @@ function AuthPage() {
             </button>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => setMode("signup")}
-              className={`h-9 rounded-[8px] text-sm font-semibold transition disabled:opacity-60 ${
+              onClick={() => {
+                setMode("signup");
+                setInlineError(null);
+              }}
+              className={`min-h-[40px] cursor-pointer rounded-lg text-sm font-semibold transition ${
                 mode === "signup"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
@@ -221,128 +263,106 @@ function AuthPage() {
             </button>
           </div>
 
-          {!configured && (
-            <div className="rounded-[10px] border border-primary/20 bg-secondary px-3.5 py-2.5 text-xs text-secondary-foreground">
-              Supabase is not configured in this environment. Sign in uses local preview mode.
-            </div>
-          )}
-
           <GoogleSignInButton
             loading={googleLoading}
-            disabled={loading}
-            onClick={() => void handleGoogleSignIn()}
-            label="Continue with Google"
-            loadingLabel={configured ? "Connecting to Google..." : "Opening preview..."}
+            disabled={busy}
+            label={mode === "signup" ? "Sign up with Google" : "Continue with Google"}
+            onClick={handleGoogleSignIn}
           />
 
-          <div className="flex items-center gap-3">
-            <div className="h-px flex-1 bg-border" />
-            <span className="text-xs font-medium text-muted-foreground">
-              or continue with email
-            </span>
-            <div className="h-px flex-1 bg-border" />
-          </div>
+          <AuthDivider label="or with email" />
 
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+          <form onSubmit={handleSubmit} className="space-y-3">
             {mode === "signup" && (
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <label htmlFor="auth-name" className="text-xs font-semibold text-foreground">
                   Full name
                 </label>
                 <input
                   id="auth-name"
                   type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Juan Dela Cruz"
+                  autoComplete="name"
                   disabled={busy}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Alex Santos"
-                  className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground disabled:opacity-60"
+                  className="h-12 w-full rounded-xl border border-border bg-input-bg px-4 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring sm:text-sm"
                 />
               </div>
             )}
 
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <label htmlFor="auth-email" className="text-xs font-semibold text-foreground">
                 Email address
               </label>
               <input
                 id="auth-email"
                 type="email"
-                disabled={busy}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@company.com"
+                placeholder="you@yourshop.com"
                 autoComplete="email"
-                className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground disabled:opacity-60"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="auth-password" className="text-xs font-semibold text-foreground">
-                  Password
-                </label>
-                {mode === "signin" && (
-                  <Link
-                    to="/forgot-password"
-                    className="text-xs font-medium text-primary hover:underline"
-                  >
-                    Forgot password?
-                  </Link>
-                )}
-              </div>
-              <input
-                id="auth-password"
-                type="password"
                 disabled={busy}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={configured ? "Enter password" : "Optional in preview mode"}
-                autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground disabled:opacity-60"
+                className="h-12 w-full rounded-xl border border-border bg-input-bg px-4 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring sm:text-sm"
               />
             </div>
 
-            <PrimaryButton type="submit" disabled={busy}>
-              <Lock className="size-4" />
-              <span>
-                {loading
-                  ? "Please wait..."
-                  : mode === "signup"
-                    ? configured
-                      ? "Create account"
-                      : "Start preview workspace"
-                    : configured
-                      ? "Sign in"
-                      : "Open preview workspace"}
-              </span>
+            <div className="space-y-1">
+              <label htmlFor="auth-password" className="text-xs font-semibold text-foreground">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="auth-password"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === "signup" ? "At least 6 characters" : "Enter your password"}
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  disabled={busy}
+                  className="h-12 w-full rounded-xl border border-border bg-input-bg px-4 pr-12 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring sm:text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-1 top-1/2 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
+            </div>
+
+            <PrimaryButton type="submit" disabled={busy} className="mt-1">
+              {submitting ? (
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="size-4 animate-spin" />
+                  {mode === "signup" ? "Creating account..." : "Signing in..."}
+                </span>
+              ) : mode === "signup" ? (
+                "Create account"
+              ) : (
+                "Sign in"
+              )}
             </PrimaryButton>
           </form>
-
-          {!configured && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleContinuePreview}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-border bg-card px-4 text-sm font-semibold text-foreground transition hover:bg-muted/60 disabled:opacity-60"
-            >
-              <span>Enter demo dashboard directly</span>
-              <ArrowRight className="size-4" />
-            </button>
-          )}
         </GroupCard>
 
-        <p className="text-center text-xs text-muted-foreground">
-          By continuing, you agree to our{" "}
-          <Link to="/terms" className="font-semibold text-primary hover:underline">
-            Terms
-          </Link>{" "}
-          and{" "}
-          <Link to="/privacy" className="font-semibold text-primary hover:underline">
-            Privacy Policy
+        <div className="flex flex-col items-center gap-2.5 text-center text-xs text-muted-foreground">
+          <Link
+            to="/auth/staff"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2 font-semibold text-foreground transition hover:bg-muted/60"
+          >
+            <KeyRound className="size-3.5 text-primary" />
+            Staff PIN sign in
           </Link>
-          .
-        </p>
+          <p>
+            Looking for the partner program?{" "}
+            <Link to="/affiliate/login" className="font-semibold text-primary hover:underline">
+              Partner sign in
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
+import { AuthDivider, GoogleSignInButton } from "@/components/google-signin-button";
 import { applyAsAffiliate } from "@/lib/affiliate.functions";
+import { startGoogleSignIn } from "@/lib/google-auth";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { buildBreadcrumbSchema, buildPublicPageHead } from "@/lib/seo";
 import { supabase } from "@/integrations/supabase/client";
@@ -31,9 +34,59 @@ function PartnerSignupPage() {
   const [password, setPassword] = useState("");
   const [company, setCompany] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
+  const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    let cancelled = false;
+    supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        if (cancelled || !data.user) return;
+        const userEmail = data.user.email ?? "";
+        const metaName = String(
+          data.user.user_metadata?.full_name ?? data.user.user_metadata?.name ?? "",
+        ).trim();
+        setSignedInEmail(userEmail || null);
+        if (metaName) setName((prev) => prev || metaName);
+        if (userEmail) setEmail((prev) => prev || userEmail);
+      })
+      .catch(() => {
+        // leave unauthenticated
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleGoogleSignup() {
+    setConfirmationMessage(null);
+    setGoogleLoading(true);
+    try {
+      const outcome = await startGoogleSignIn(navigate, { next: "/affiliate/signup" });
+      if (outcome.status === "redirected") return;
+      if (outcome.status === "navigated") {
+        const { data } = await supabase.auth.getUser();
+        if (data.user) {
+          const userEmail = data.user.email ?? "";
+          const metaName = String(
+            data.user.user_metadata?.full_name ?? data.user.user_metadata?.name ?? "",
+          ).trim();
+          setSignedInEmail(userEmail || null);
+          if (metaName) setName((prev) => prev || metaName);
+          if (userEmail) setEmail((prev) => prev || userEmail);
+        }
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setConfirmationMessage(null);
     if (!isSupabaseConfigured()) {
       toast.error("Supabase connection is not configured yet.");
       return;
@@ -56,13 +109,14 @@ function PartnerSignupPage() {
           password,
           options: {
             data: { full_name: name.trim() },
-            emailRedirectTo: `${window.location.origin}/auth/callback`,
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent("/affiliate/signup")}`,
           },
         });
         if (signUpErr) throw signUpErr;
         if (!signUpData.session) {
-          toast.success("Account created! Confirm your email, then sign in to finish applying.");
-          navigate({ to: "/check-email", search: { email: email.trim(), purpose: "signup" } });
+          const msg = `Account created! Check ${email.trim()} to confirm your email, then sign in to finish applying.`;
+          setConfirmationMessage(msg);
+          toast.success(msg);
           return;
         }
       }
@@ -82,6 +136,8 @@ function PartnerSignupPage() {
     }
   }
 
+  const busy = submitting || googleLoading;
+
   return (
     <div className="min-h-dvh bg-background px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[440px] space-y-4">
@@ -92,11 +148,41 @@ function PartnerSignupPage() {
         />
         <form onSubmit={submit} className="space-y-4">
           <GroupCard className="space-y-3 p-5 sm:p-6">
+            {confirmationMessage && (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-xl border border-success/35 bg-success/10 p-3 text-xs leading-relaxed text-foreground"
+              >
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
+                <span>{confirmationMessage}</span>
+              </div>
+            )}
+
+            {signedInEmail ? (
+              <div className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-3 py-2.5 text-xs text-foreground">
+                <CheckCircle2 className="size-4 shrink-0 text-success" />
+                <span className="truncate">
+                  Signed in as <strong>{signedInEmail}</strong>
+                </span>
+              </div>
+            ) : (
+              <>
+                <GoogleSignInButton
+                  loading={googleLoading}
+                  disabled={busy}
+                  label="Sign up with Google"
+                  onClick={handleGoogleSignup}
+                />
+                <AuthDivider label="or apply with email" />
+              </>
+            )}
+
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Full name"
               autoComplete="name"
+              disabled={busy}
               className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
             />
             <input
@@ -105,7 +191,8 @@ function PartnerSignupPage() {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email address"
               autoComplete="email"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
+              disabled={busy || Boolean(signedInEmail)}
+              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground disabled:opacity-70 sm:text-sm"
             />
             <input
               type="text"
@@ -113,18 +200,22 @@ function PartnerSignupPage() {
               onChange={(e) => setCompany(e.target.value)}
               placeholder="Company or channel (optional)"
               autoComplete="organization"
+              disabled={busy}
               className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
             />
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Create a password (if new)"
-              autoComplete="new-password"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
-            />
+            {!signedInEmail && (
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Create a password (if new)"
+                autoComplete="new-password"
+                disabled={busy}
+                className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
+              />
+            )}
           </GroupCard>
-          <PrimaryButton type="submit" disabled={submitting}>
+          <PrimaryButton type="submit" disabled={busy}>
             {submitting ? "Submitting..." : "Submit partner application"}
           </PrimaryButton>
         </form>
