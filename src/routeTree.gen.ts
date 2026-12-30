@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as UsernameRouteImport } from './routes/$username'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CallbackRouteImport } from './routes/callback'
 import { Route as CheckEmailRouteImport } from './routes/check-email'
 import { Route as DropshippingSuppliersRouteImport } from './routes/dropshipping-suppliers'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
@@ -152,6 +153,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CallbackRoute = CallbackRouteImport.update({
+  id: '/callback',
+  path: '/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CheckEmailRoute = CheckEmailRouteImport.update({
@@ -841,6 +847,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
+  '/callback': typeof CallbackRoute
   '/check-email': typeof CheckEmailRoute
   '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -966,6 +973,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
+  '/callback': typeof CallbackRoute
   '/check-email': typeof CheckEmailRoute
   '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -1091,6 +1099,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/$username': typeof UsernameRoute
   '/auth': typeof AuthRoute
+  '/callback': typeof CallbackRoute
   '/check-email': typeof CheckEmailRoute
   '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -1219,6 +1228,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$username'
     | '/auth'
+    | '/callback'
     | '/check-email'
     | '/dropshipping-suppliers'
     | '/forgot-password'
@@ -1344,6 +1354,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$username'
     | '/auth'
+    | '/callback'
     | '/check-email'
     | '/dropshipping-suppliers'
     | '/forgot-password'
@@ -1468,6 +1479,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/$username'
     | '/auth'
+    | '/callback'
     | '/check-email'
     | '/dropshipping-suppliers'
     | '/forgot-password'
@@ -1596,6 +1608,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   UsernameRoute: typeof UsernameRoute
   AuthRoute: typeof AuthRoute
+  CallbackRoute: typeof CallbackRoute
   CheckEmailRoute: typeof CheckEmailRoute
   DropshippingSuppliersRoute: typeof DropshippingSuppliersRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
@@ -1654,6 +1667,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/callback': {
+      id: '/callback'
+      path: '/callback'
+      fullPath: '/callback'
+      preLoaderRoute: typeof CallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/check-email': {
@@ -2757,6 +2777,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   UsernameRoute: UsernameRoute,
   AuthRoute: AuthRoute,
+  CallbackRoute: CallbackRoute,
   CheckEmailRoute: CheckEmailRoute,
   DropshippingSuppliersRoute: DropshippingSuppliersRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
