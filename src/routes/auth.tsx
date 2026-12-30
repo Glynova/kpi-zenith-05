@@ -1,13 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Lock } from "lucide-react";
 import { toast } from "sonner";
 
 import { BrandIdentity } from "@/components/brand-logo";
+import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
 import { normalizeAuthMode, type CanonicalAuthMode } from "@/lib/auth-flow-helpers";
+import { startGoogleSignIn } from "@/lib/google-auth";
 import { postAuthDestination } from "@/lib/post-auth";
+import { storeReferralCode } from "@/lib/referral-storage";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 import { signInLocalPreviewUser, signUpLocalPreviewUser } from "@/lib/tax/local-fallback";
@@ -37,9 +40,64 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const busy = loading || googleLoading;
+
+  useEffect(() => {
+    if (search.ref) {
+      storeReferralCode(search.ref);
+    }
+  }, [search.ref]);
+
+  useEffect(() => {
+    const handlePageShow = () => {
+      setGoogleLoading(false);
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
+
+  async function handleGoogleSignIn() {
+    if (busy) return;
+    setGoogleLoading(true);
+    try {
+      if (search.ref) {
+        storeReferralCode(search.ref);
+      }
+      const outcome = await startGoogleSignIn(
+        (opts) =>
+          navigate({
+            to: opts.to,
+            ...(opts.params ? { params: opts.params } : {}),
+            replace: opts.replace,
+          } as never),
+        {
+          onPreviewSignIn: async () => {
+            signInLocalPreviewUser({
+              email: email.trim() || "owner@daraven.local",
+              name: name.trim() || "Demo Owner",
+              forceCompleted: true,
+            });
+            toast.success("Signed in with Google (preview mode).");
+            await navigate({ to: "/dashboard", replace: true });
+            return { status: "navigated", destination: "/dashboard" };
+          },
+        },
+      );
+      if (outcome.status === "redirected") {
+        return;
+      }
+      setGoogleLoading(false);
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+      setGoogleLoading(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     const cleanEmail = email.trim();
 
     if (!configured) {
@@ -139,8 +197,9 @@ function AuthPage() {
           <div className="grid grid-cols-2 gap-1 rounded-[10px] bg-muted p-1">
             <button
               type="button"
+              disabled={busy}
               onClick={() => setMode("signin")}
-              className={`h-9 rounded-[8px] text-sm font-semibold transition ${
+              className={`h-9 rounded-[8px] text-sm font-semibold transition disabled:opacity-60 ${
                 mode === "signin"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
@@ -150,8 +209,9 @@ function AuthPage() {
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() => setMode("signup")}
-              className={`h-9 rounded-[8px] text-sm font-semibold transition ${
+              className={`h-9 rounded-[8px] text-sm font-semibold transition disabled:opacity-60 ${
                 mode === "signup"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
@@ -167,6 +227,22 @@ function AuthPage() {
             </div>
           )}
 
+          <GoogleSignInButton
+            loading={googleLoading}
+            disabled={loading}
+            onClick={() => void handleGoogleSignIn()}
+            label="Continue with Google"
+            loadingLabel={configured ? "Connecting to Google..." : "Opening preview..."}
+          />
+
+          <div className="flex items-center gap-3">
+            <div className="h-px flex-1 bg-border" />
+            <span className="text-xs font-medium text-muted-foreground">
+              or continue with email
+            </span>
+            <div className="h-px flex-1 bg-border" />
+          </div>
+
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
             {mode === "signup" && (
               <div className="space-y-1.5">
@@ -176,10 +252,11 @@ function AuthPage() {
                 <input
                   id="auth-name"
                   type="text"
+                  disabled={busy}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Alex Santos"
-                  className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground"
+                  className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground disabled:opacity-60"
                 />
               </div>
             )}
@@ -191,11 +268,12 @@ function AuthPage() {
               <input
                 id="auth-email"
                 type="email"
+                disabled={busy}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@company.com"
                 autoComplete="email"
-                className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground"
+                className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground disabled:opacity-60"
               />
             </div>
 
@@ -216,15 +294,16 @@ function AuthPage() {
               <input
                 id="auth-password"
                 type="password"
+                disabled={busy}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={configured ? "Enter password" : "Optional in preview mode"}
                 autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground"
+                className="h-11 w-full rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground disabled:opacity-60"
               />
             </div>
 
-            <PrimaryButton type="submit" disabled={loading}>
+            <PrimaryButton type="submit" disabled={busy}>
               <Lock className="size-4" />
               <span>
                 {loading
@@ -243,8 +322,9 @@ function AuthPage() {
           {!configured && (
             <button
               type="button"
+              disabled={busy}
               onClick={handleContinuePreview}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-border bg-card px-4 text-sm font-semibold text-foreground transition hover:bg-muted/60"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-border bg-card px-4 text-sm font-semibold text-foreground transition hover:bg-muted/60 disabled:opacity-60"
             >
               <span>Enter demo dashboard directly</span>
               <ArrowRight className="size-4" />

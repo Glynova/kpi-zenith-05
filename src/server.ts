@@ -18,6 +18,10 @@ export function createServerEntry(entry: ServerEntry): ServerEntry {
 
 export default createServerEntry({
   async fetch(request, opts) {
+    const url = new URL(request.url);
+    if (url.pathname === "/~oauth" || url.pathname.startsWith("/~oauth/")) {
+      return Response.redirect(new URL("/auth", url.origin), 302);
+    }
     const cfEnv = (globalThis as { __env__?: unknown }).__env__;
     const videoResponse = await handleDemoVideoRequest(request, cfEnv);
     if (videoResponse) {

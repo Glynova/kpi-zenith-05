@@ -1,7 +1,16 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/callback")({
-  beforeLoad: () => {
-    throw redirect({ to: "/auth/callback", replace: true });
+  beforeLoad: ({ location }) => {
+    const searchStr = location.searchStr ?? "";
+    const hashStr = location.hash
+      ? location.hash.startsWith("#")
+        ? location.hash
+        : `#${location.hash}`
+      : "";
+    throw redirect({
+      href: `/auth/callback${searchStr}${hashStr}`,
+      replace: true,
+    });
   },
 });
