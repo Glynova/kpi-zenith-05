@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Server-only Lovable-brokered Gmail connector & PO draft creation service.
+ * Server-only Google OAuth Gmail connector & PO draft creation service.
  * Never imported at top-level by client modules — load dynamically inside server handlers.
  */
 
@@ -16,11 +16,10 @@ import {
   type PurchaseOrderPrintable,
 } from "@/lib/po-workflow";
 
-export const GMAIL_GATEWAY_BASE = "https://connector-gateway.lovable.dev/gmail";
 export const GMAIL_API_BASE = "https://gmail.googleapis.com";
 export const GMAIL_COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose";
 
-export type GmailConnectorMode = "lovable_oauth" | "lovable_gateway" | "unconfigured";
+export type GmailConnectorMode = "google_oauth" | "unconfigured";
 
 export type GmailConnectorStatus = {
   configured: boolean;
@@ -73,11 +72,8 @@ function isMissingTableError(err: { code?: string; message?: string } | null | u
   );
 }
 
-function getGatewayConfig(): { lovableApiKey: string | null; gmailApiKey: string | null } {
-  return {
-    lovableApiKey: readServerEnv("LOVABLE_API_KEY"),
-    gmailApiKey: readServerEnv("GMAIL_API_KEY"),
-  };
+function getGoogleOAuthConfigReady(): boolean {
+  return Boolean(readServerEnv("GOOGLE_CLIENT_ID") && readServerEnv("GOOGLE_CLIENT_SECRET"));
 }
 
 function getGoogleOAuthRefreshConfig(): { clientId: string | null; clientSecret: string | null } {
@@ -113,20 +109,19 @@ export async function getUserGmailConnectorStatus(
   admin: any,
   userId: string,
 ): Promise<GmailConnectorStatus> {
-  const { lovableApiKey, gmailApiKey } = getGatewayConfig();
-  const gatewayConfigured = Boolean(lovableApiKey && gmailApiKey);
+  const oauthConfigured = getGoogleOAuthConfigReady();
   const supabaseConfigured = Boolean(
     readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
   );
 
   if (!supabaseConfigured) {
     return {
-      configured: gatewayConfigured,
+      configured: oauthConfigured,
       connected: false,
       email: null,
-      mode: gatewayConfigured ? "lovable_gateway" : "unconfigured",
+      mode: oauthConfigured ? "google_oauth" : "unconfigured",
       scope: null,
-      gatewayConfigured,
+      gatewayConfigured: false,
       reason: "Server environment is running in local preview mode.",
     };
   }
@@ -134,37 +129,27 @@ export async function getUserGmailConnectorStatus(
   const { row, tableMissing } = await readUserConnectionRow(admin, userId);
   if (tableMissing) {
     return {
-      configured: gatewayConfigured,
+      configured: oauthConfigured,
       connected: false,
       email: null,
-      mode: gatewayConfigured ? "lovable_gateway" : "unconfigured",
+      mode: oauthConfigured ? "google_oauth" : "unconfigured",
       scope: null,
-      gatewayConfigured,
+      gatewayConfigured: false,
       reason: "Gmail connection storage migration has not been applied yet.",
     };
   }
 
   const hasOAuthToken = Boolean(row?.provider_access_token || row?.provider_refresh_token);
-  const hasGatewayLink = Boolean(
-    gatewayConfigured && row?.broker_source === "lovable_gateway" && row?.google_email,
-  );
-  const connected = hasOAuthToken || hasGatewayLink;
-
-  const mode: GmailConnectorMode = hasOAuthToken
-    ? "lovable_oauth"
-    : gatewayConfigured
-      ? "lovable_gateway"
-      : row || supabaseConfigured
-        ? "lovable_oauth"
-        : "unconfigured";
+  const mode: GmailConnectorMode =
+    hasOAuthToken || supabaseConfigured ? "google_oauth" : "unconfigured";
 
   return {
-    configured: Boolean(supabaseConfigured || gatewayConfigured),
-    connected,
-    email: connected ? (row?.google_email ?? null) : null,
+    configured: supabaseConfigured,
+    connected: hasOAuthToken,
+    email: hasOAuthToken ? (row?.google_email ?? null) : null,
     mode,
     scope: row?.scope ?? null,
-    gatewayConfigured,
+    gatewayConfigured: false,
   };
 }
 
@@ -201,14 +186,12 @@ export async function saveUserGmailBrokerConnection(
   deps: { fetchImpl?: typeof fetch } = {},
 ): Promise<GmailConnectorStatus> {
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const { lovableApiKey, gmailApiKey } = getGatewayConfig();
-  const gatewayConfigured = Boolean(lovableApiKey && gmailApiKey);
   const cleanToken = input.providerToken?.trim() || null;
   const cleanRefresh = input.providerRefreshToken?.trim() || null;
 
   let resolvedEmail =
     input.googleEmail && isValidSupplierEmail(input.googleEmail) ? input.googleEmail.trim() : null;
-  let brokerSource = "lovable_broker";
+  const brokerSource = "google_oauth";
 
   if (cleanToken) {
     const profileEmail = await fetchGmailProfileEmail(
@@ -217,40 +200,16 @@ export async function saveUserGmailBrokerConnection(
       fetchImpl,
     );
     if (profileEmail) resolvedEmail = profileEmail;
-  } else if (input.useGatewayProbe && gatewayConfigured) {
-    const profileEmail = await fetchGmailProfileEmail(
-      GMAIL_GATEWAY_BASE,
-      {
-        Authorization: `Bearer ${lovableApiKey}`,
-        "X-Connection-Api-Key": gmailApiKey!,
-        "X-App-User-Id": input.userId,
-      },
-      fetchImpl,
-    );
-    if (!profileEmail) {
-      return {
-        configured: true,
-        connected: false,
-        email: null,
-        mode: "lovable_gateway",
-        scope: null,
-        gatewayConfigured,
-        reason:
-          "Lovable Gmail gateway did not return an authorized user mailbox yet. Connect via Lovable or continue in Gmail web compose.",
-      };
-    }
-    resolvedEmail = profileEmail;
-    brokerSource = "lovable_gateway";
   } else {
     return {
       configured: true,
       connected: false,
       email: null,
-      mode: gatewayConfigured ? "lovable_gateway" : "lovable_oauth",
+      mode: "google_oauth",
       scope: null,
-      gatewayConfigured,
+      gatewayConfigured: false,
       reason:
-        "Google sign-in completed, but Gmail compose authorization was not granted yet. Enable Gmail scope in Lovable or use Gmail web compose.",
+        "Google sign-in completed, but Gmail compose authorization was not granted yet. Reconnect with Gmail scope or continue in Gmail web compose.",
     };
   }
 
@@ -281,7 +240,7 @@ export async function saveUserGmailBrokerConnection(
         email: null,
         mode: "unconfigured",
         scope: null,
-        gatewayConfigured,
+        gatewayConfigured: false,
         reason: "Gmail connection storage migration has not been applied yet.",
       };
     }
@@ -452,14 +411,12 @@ export async function createPoGmailDraftOnServer(
   }
 
   const { row, tableMissing } = await readUserConnectionRow(admin, input.userId);
-  const { lovableApiKey, gmailApiKey } = getGatewayConfig();
-  const gatewayConfigured = Boolean(lovableApiKey && gmailApiKey);
 
-  if (tableMissing && !gatewayConfigured) {
+  if (tableMissing) {
     return {
       ok: false,
       code: "unconfigured",
-      message: "Lovable Gmail connector is not configured in this environment yet.",
+      message: "Gmail connection storage migration has not been applied in this environment yet.",
     };
   }
 
@@ -497,7 +454,7 @@ export async function createPoGmailDraftOnServer(
         ok: false,
         code: "reconnect_required",
         message:
-          "Your Gmail session expired. Reconnect Gmail with Lovable or use Gmail web compose.",
+          "Your Gmail session expired. Reconnect Gmail with Google or use Gmail web compose.",
       };
     }
     targetBaseUrl = GMAIL_API_BASE;
@@ -505,19 +462,11 @@ export async function createPoGmailDraftOnServer(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     };
-  } else if (gatewayConfigured && row?.broker_source === "lovable_gateway" && row.google_email) {
-    targetBaseUrl = GMAIL_GATEWAY_BASE;
-    headers = {
-      Authorization: `Bearer ${lovableApiKey}`,
-      "X-Connection-Api-Key": gmailApiKey!,
-      "X-App-User-Id": input.userId,
-      "Content-Type": "application/json",
-    };
   } else {
     return {
       ok: false,
       code: "not_connected",
-      message: "Connect your Gmail account with Lovable first, or open Gmail web compose.",
+      message: "Connect your Gmail account with Google first, or open Gmail web compose.",
     };
   }
 
@@ -551,7 +500,7 @@ export async function createPoGmailDraftOnServer(
       ok: false,
       code: "reconnect_required",
       message:
-        "Gmail compose permission is missing or expired. Reconnect your Gmail account with Lovable or continue in Gmail web compose.",
+        "Gmail compose permission is missing or expired. Reconnect your Gmail account with Google or continue in Gmail web compose.",
     };
   }
 

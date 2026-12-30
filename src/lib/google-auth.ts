@@ -1,11 +1,16 @@
 import { toast } from "sonner";
 
-import { lovable } from "@/integrations/lovable";
+import { supabase } from "@/integrations/supabase/client";
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
 import { postAuthDestination } from "@/lib/post-auth";
+import { readReferralCode, sanitizeReferralHint } from "@/lib/referral-storage";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 
-export type GoogleOAuthResult = Awaited<ReturnType<typeof lovable.auth.signInWithOAuth>>;
+export type GoogleOAuthResult = {
+  error: Error | null;
+  redirected?: true;
+  tokens?: { access_token: string; refresh_token: string };
+};
 
 export type GoogleSignInOutcome =
   | { status: "unconfigured" }
@@ -19,18 +24,68 @@ export type GoogleSignInNavigator = (opts: {
   replace?: boolean;
 }) => unknown;
 
+export const GOOGLE_OAUTH_POPUP_MESSAGE_TYPES = {
+  CODE: "DARAVEN_OAUTH_CODE",
+  ERROR: "DARAVEN_OAUTH_ERROR",
+} as const;
+
+export const GOOGLE_OAUTH_POPUP_NAME = "daraven_google_auth";
+const GOOGLE_OAUTH_POPUP_TIMEOUT_MS = 3 * 60 * 1000;
+const GOOGLE_OAUTH_POPUP_POLL_MS = 400;
+
+export type GoogleOAuthPopupMessage =
+  | {
+      type: typeof GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.CODE;
+      code: string;
+    }
+  | {
+      type: typeof GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.ERROR;
+      code?: string;
+      description?: string;
+      message: string;
+    };
+
+export interface PopupWindowLike {
+  closed: boolean;
+  location: { href: string };
+  close: () => void;
+  focus?: () => void;
+}
+
 export interface StartGoogleSignInDeps {
   isConfigured?: () => boolean;
   origin?: string;
+  isIframe?: () => boolean;
+  openPopup?: (url: string, target: string, features: string) => PopupWindowLike | null;
+  redirectWindow?: (url: string) => void;
+  requestOAuthUrl?: (opts: { redirectTo: string }) => Promise<{
+    url: string | null;
+    error: Error | null;
+  }>;
+  exchangeCode?: (code: string) => Promise<{ error: Error | null }>;
+  checkExistingSession?: () => Promise<boolean>;
   signInWithGoogle?: (opts: { redirect_uri: string }) => Promise<GoogleOAuthResult>;
   getPendingInvite?: () => string | null;
-  getDestination?: () => Promise<"/cashier-home" | "/dashboard" | "/onboarding" | "/billing">;
+  getPendingRef?: () => string | null;
+  getDestination?: () => Promise<
+    "/cashier-home" | "/time-clock" | "/dashboard" | "/onboarding" | "/billing"
+  >;
   onPreviewSignIn?: () => Promise<GoogleSignInOutcome> | GoogleSignInOutcome;
   onError?: (message: string) => void;
+  popupTimeoutMs?: number;
+  popupPollMs?: number;
 }
 
 const DEFAULT_UNCONFIGURED_MESSAGE =
   "Supabase connection is not configured for this environment yet.";
+
+const POPUP_BLOCKED_MESSAGE =
+  "Popups are blocked in this browser. Please allow popups for this site and try Google sign-in again.";
+
+const POPUP_CLOSED_MESSAGE = "Google sign-in window was closed before finishing.";
+const POPUP_TIMEOUT_MESSAGE = "Google sign-in timed out. Please try again.";
+const INVALID_OAUTH_URL_MESSAGE =
+  "Could not start Google sign-in. Check that Google OAuth is enabled in your Supabase Auth settings.";
 
 function readPendingInviteFromStorage(): string | null {
   if (typeof window === "undefined") return null;
@@ -40,6 +95,274 @@ function readPendingInviteFromStorage(): string | null {
   } catch {
     return null;
   }
+}
+
+export function isEmbeddedInIframe(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    // Accessing window.top throws SecurityError when embedded in a cross-origin iframe.
+    return true;
+  }
+}
+
+export function buildGoogleCallbackUrl(
+  origin: string,
+  opts: {
+    invite?: string | null;
+    ref?: string | null;
+    popup?: boolean;
+  } = {},
+): string {
+  const cleanOrigin = origin.replace(/\/$/, "");
+  const params = new URLSearchParams();
+  if (isInviteToken(opts.invite)) {
+    params.set("invite", opts.invite);
+  }
+  const cleanRef = sanitizeReferralHint(opts.ref ?? null);
+  if (cleanRef) {
+    params.set("ref", cleanRef);
+  }
+  if (opts.popup) {
+    params.set("popup", "1");
+  }
+  const query = params.toString();
+  return `${cleanOrigin}/auth/callback${query ? `?${query}` : ""}`;
+}
+
+export function isAllowedOAuthAuthorizationUrl(raw: string | null | undefined): raw is string {
+  if (!raw || typeof raw !== "string") return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function defaultOpenPopup(url: string, target: string, features: string): PopupWindowLike | null {
+  if (typeof window === "undefined") return null;
+  return window.open(url, target, features) as PopupWindowLike | null;
+}
+
+function computePopupFeatures(): string {
+  const width = 520;
+  const height = 660;
+  if (typeof window === "undefined") {
+    return `width=${width},height=${height},noopener=no,popup=yes`;
+  }
+  const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+  const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+  return `width=${width},height=${height},left=${left},top=${top},scrollbars=yes,resizable=yes,popup=yes`;
+}
+
+async function defaultRequestOAuthUrl(opts: { redirectTo: string }): Promise<{
+  url: string | null;
+  error: Error | null;
+}> {
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: opts.redirectTo,
+      skipBrowserRedirect: true,
+    },
+  });
+  if (error) {
+    return { url: null, error: new Error(error.message || "Could not sign in with Google.") };
+  }
+  return { url: data?.url ?? null, error: null };
+}
+
+async function defaultExchangeCode(code: string): Promise<{ error: Error | null }> {
+  const { error } = await supabase.auth.exchangeCodeForSession(code);
+  return { error: error ? new Error(error.message || "Could not finish Google sign-in.") : null };
+}
+
+async function defaultCheckExistingSession(): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return Boolean(data.session);
+  } catch {
+    return false;
+  }
+}
+
+async function runPopupGoogleOAuth(args: {
+  origin: string;
+  redirectTo: string;
+  openPopup: (url: string, target: string, features: string) => PopupWindowLike | null;
+  requestOAuthUrl: (opts: { redirectTo: string }) => Promise<{
+    url: string | null;
+    error: Error | null;
+  }>;
+  exchangeCode: (code: string) => Promise<{ error: Error | null }>;
+  checkExistingSession: () => Promise<boolean>;
+  timeoutMs: number;
+  pollMs: number;
+}): Promise<GoogleOAuthResult> {
+  // Open synchronously inside the click gesture so browsers do not block the popup.
+  const popup = args.openPopup("", GOOGLE_OAUTH_POPUP_NAME, computePopupFeatures());
+  if (!popup) {
+    return { error: new Error(POPUP_BLOCKED_MESSAGE) };
+  }
+
+  let authUrl: string | null = null;
+  let requestError: Error | null = null;
+  try {
+    const res = await args.requestOAuthUrl({ redirectTo: args.redirectTo });
+    authUrl = res.url;
+    requestError = res.error;
+  } catch (err) {
+    requestError = err instanceof Error ? err : new Error("Could not sign in with Google.");
+  }
+
+  if (requestError || !isAllowedOAuthAuthorizationUrl(authUrl)) {
+    try {
+      popup.close();
+    } catch {
+      // ignore close errors
+    }
+    return { error: requestError ?? new Error(INVALID_OAUTH_URL_MESSAGE) };
+  }
+
+  try {
+    popup.location.href = authUrl;
+    popup.focus?.();
+  } catch {
+    try {
+      popup.close();
+    } catch {
+      // ignore close errors
+    }
+    return { error: new Error(POPUP_BLOCKED_MESSAGE) };
+  }
+
+  return new Promise<GoogleOAuthResult>((resolve) => {
+    let settled = false;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("message", onMessage);
+      }
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (timeoutTimer !== null) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = null;
+      }
+    };
+
+    const finish = (result: GoogleOAuthResult, closePopup = false) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (closePopup) {
+        try {
+          if (!popup.closed) popup.close();
+        } catch {
+          // ignore close errors
+        }
+      }
+      resolve(result);
+    };
+
+    const onMessage = (event: MessageEvent<unknown>) => {
+      // Validate exact same origin and exact popup window reference.
+      if (
+        event.origin !== args.origin ||
+        event.source !== (popup as unknown as MessageEventSource)
+      ) {
+        return;
+      }
+      const payload = event.data as Partial<GoogleOAuthPopupMessage> | null;
+      if (!payload || typeof payload !== "object") return;
+
+      if (payload.type === GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.CODE) {
+        const code = typeof payload.code === "string" ? payload.code.trim() : "";
+        if (!code) {
+          finish({ error: new Error("Missing authorization code from Google sign-in.") }, true);
+          return;
+        }
+        cleanup();
+        try {
+          if (!popup.closed) popup.close();
+        } catch {
+          // ignore close errors
+        }
+        void args.exchangeCode(code).then(
+          (res) => {
+            if (res.error) {
+              finish({ error: res.error });
+            } else {
+              finish({ error: null });
+            }
+          },
+          (err) => {
+            finish({
+              error: err instanceof Error ? err : new Error("Could not finish Google sign-in."),
+            });
+          },
+        );
+        return;
+      }
+
+      if (payload.type === GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.ERROR) {
+        const msg =
+          typeof payload.message === "string" && payload.message.trim()
+            ? payload.message.trim()
+            : "Could not sign in with Google.";
+        finish({ error: new Error(msg) }, true);
+      }
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("message", onMessage);
+    }
+
+    pollTimer = setInterval(() => {
+      if (!popup.closed) return;
+      cleanup();
+      // If COOP severed window.opener, the popup may have completed the session in shared storage.
+      void args.checkExistingSession().then(
+        (hasSession) => {
+          if (hasSession) {
+            finish({ error: null });
+          } else {
+            finish({ error: new Error(POPUP_CLOSED_MESSAGE) });
+          }
+        },
+        () => finish({ error: new Error(POPUP_CLOSED_MESSAGE) }),
+      );
+    }, args.pollMs);
+
+    timeoutTimer = setTimeout(() => {
+      finish({ error: new Error(POPUP_TIMEOUT_MESSAGE) }, true);
+    }, args.timeoutMs);
+  });
+}
+
+async function runRedirectGoogleOAuth(args: {
+  redirectTo: string;
+  requestOAuthUrl: (opts: { redirectTo: string }) => Promise<{
+    url: string | null;
+    error: Error | null;
+  }>;
+  redirectWindow: (url: string) => void;
+}): Promise<GoogleOAuthResult> {
+  const { url, error } = await args.requestOAuthUrl({ redirectTo: args.redirectTo });
+  if (error) {
+    return { error };
+  }
+  if (!isAllowedOAuthAuthorizationUrl(url)) {
+    return { error: new Error(INVALID_OAUTH_URL_MESSAGE) };
+  }
+  args.redirectWindow(url);
+  return { error: null, redirected: true };
 }
 
 export async function startGoogleSignIn(
@@ -59,13 +382,46 @@ export async function startGoogleSignIn(
 
   const origin =
     deps.origin ?? (typeof window !== "undefined" ? window.location.origin : "https://daraven.com");
-  const redirectUri = `${origin.replace(/\/$/, "")}/auth/callback`;
-  const signInWithGoogle =
-    deps.signInWithGoogle ?? ((opts) => lovable.auth.signInWithOAuth("google", opts));
+  const getPendingInvite = deps.getPendingInvite ?? readPendingInviteFromStorage;
+  const pendingInvite = getPendingInvite();
+  const getPendingRef = deps.getPendingRef ?? readReferralCode;
+  const pendingRef = getPendingRef();
+  const inIframe = deps.isIframe ? deps.isIframe() : isEmbeddedInIframe();
+
+  const redirectUri = buildGoogleCallbackUrl(origin, {
+    invite: pendingInvite,
+    ref: pendingRef,
+    popup: !deps.signInWithGoogle && inIframe,
+  });
 
   let result: GoogleOAuthResult;
   try {
-    result = await signInWithGoogle({ redirect_uri: redirectUri });
+    if (deps.signInWithGoogle) {
+      result = await deps.signInWithGoogle({ redirect_uri: redirectUri });
+    } else if (inIframe) {
+      result = await runPopupGoogleOAuth({
+        origin: origin.replace(/\/$/, ""),
+        redirectTo: redirectUri,
+        openPopup: deps.openPopup ?? defaultOpenPopup,
+        requestOAuthUrl: deps.requestOAuthUrl ?? defaultRequestOAuthUrl,
+        exchangeCode: deps.exchangeCode ?? defaultExchangeCode,
+        checkExistingSession: deps.checkExistingSession ?? defaultCheckExistingSession,
+        timeoutMs: deps.popupTimeoutMs ?? GOOGLE_OAUTH_POPUP_TIMEOUT_MS,
+        pollMs: deps.popupPollMs ?? GOOGLE_OAUTH_POPUP_POLL_MS,
+      });
+    } else {
+      result = await runRedirectGoogleOAuth({
+        redirectTo: redirectUri,
+        requestOAuthUrl: deps.requestOAuthUrl ?? defaultRequestOAuthUrl,
+        redirectWindow:
+          deps.redirectWindow ??
+          ((url: string) => {
+            if (typeof window !== "undefined") {
+              window.location.assign(url);
+            }
+          }),
+      });
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not sign in with Google.";
     onError(message);
@@ -82,8 +438,6 @@ export async function startGoogleSignIn(
     return { status: "redirected" };
   }
 
-  const getPendingInvite = deps.getPendingInvite ?? readPendingInviteFromStorage;
-  const pendingInvite = getPendingInvite();
   if (isInviteToken(pendingInvite)) {
     await navigate({
       to: "/invite/$token",

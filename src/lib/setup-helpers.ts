@@ -149,6 +149,7 @@ export function isServerSetupUnavailableError(err: unknown): boolean {
   return (
     status === 500 ||
     msg.includes("missing supabase environment variable") ||
+    msg.includes("supabase connection is not configured") ||
     msg.includes("connect supabase in lovable cloud") ||
     msg.includes("internal server error") ||
     msg.includes("http 500") ||

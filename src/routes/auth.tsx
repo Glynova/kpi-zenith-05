@@ -137,6 +137,7 @@ function AuthPage() {
     let redirecting = false;
     try {
       const outcome = await startGoogleSignIn(navigate, {
+        getPendingRef: () => searchRef ?? readReferralCode(),
         onPreviewSignIn: async () => {
           await completePreviewAuth(mode, email.trim() || PREVIEW_AUTH_USER.email);
           return { status: "navigated", destination: "/onboarding" };

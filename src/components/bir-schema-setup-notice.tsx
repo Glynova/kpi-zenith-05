@@ -3,9 +3,12 @@ import { Check, Copy, Database, Download, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { GroupCard, PrimaryButton } from "@/components/shop-ui";
-import migration000200 from "../../supabase/migrations/20261221000200_unified_sales_pos_invoicing_bir.sql?raw";
-import migration000300 from "../../supabase/migrations/20261221000300_pos_bir_finalization_and_void_reversal.sql?raw";
-import migration000400 from "../../supabase/migrations/20261221000400_bir_idempotency_and_void_guard.sql?raw";
+const migration000200 =
+  "-- Missing migration file: 20261221000200_unified_sales_pos_invoicing_bir.sql";
+const migration000300 =
+  "-- Missing migration file: 20261221000300_pos_bir_finalization_and_void_reversal.sql";
+const migration000400 =
+  "-- Missing migration file: 20261221000400_bir_idempotency_and_void_guard.sql";
 
 const COMBINED_BIR_SETUP_SQL = [
   "-- Combined BIR Sales Invoice setup (20261221000200 -> 20261221000300 -> 20261221000400)",

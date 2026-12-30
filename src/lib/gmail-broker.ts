@@ -1,4 +1,3 @@
-import { lovable } from "@/integrations/lovable";
 import { supabase } from "@/integrations/supabase/client";
 import type { GmailConnectorStatus } from "@/lib/gmail-connector.server";
 import {
@@ -111,7 +110,7 @@ export async function syncSessionGmailGrantToServer(
   if (!hasConfiguredSupabaseEnv()) {
     return {
       status: "unconfigured",
-      message: "Lovable Gmail connector requires a connected cloud environment.",
+      message: "Gmail OAuth requires a configured Supabase environment.",
     };
   }
 
@@ -131,7 +130,7 @@ export async function syncSessionGmailGrantToServer(
       providerRefreshToken,
       googleEmail,
       scope: GMAIL_COMPOSE_SCOPE,
-      useGatewayProbe: !providerToken,
+      useGatewayProbe: false,
     },
   });
 
@@ -148,12 +147,44 @@ export async function syncSessionGmailGrantToServer(
   };
 }
 
+export type GmailOAuthResult = {
+  error: Error | null;
+  redirected?: true;
+  tokens?: { access_token: string; refresh_token: string };
+};
+
 export type StartLovableGmailConnectDeps = {
   isConfigured?: () => boolean;
   origin?: string;
-  signInWithOAuth?: typeof lovable.auth.signInWithOAuth;
+  signInWithOAuth?: (
+    provider: "google",
+    opts?: { redirect_uri?: string; extraParams?: Record<string, string> },
+  ) => Promise<GmailOAuthResult>;
   syncGrant?: typeof syncSessionGmailGrantToServer;
 };
+
+async function startSupabaseGmailOAuth(
+  _provider: "google",
+  opts?: { redirect_uri?: string; extraParams?: Record<string, string> },
+): Promise<GmailOAuthResult> {
+  const { scopes, ...queryParams } = opts?.extraParams ?? {};
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: opts?.redirect_uri,
+      scopes: scopes ?? GMAIL_COMPOSE_SCOPE,
+      queryParams: {
+        access_type: "offline",
+        prompt: "consent",
+        ...queryParams,
+      },
+    },
+  });
+  if (error) {
+    return { error: new Error(error.message || "Could not connect Gmail via Google.") };
+  }
+  return { error: null, redirected: true };
+}
 
 export async function startLovableGmailConnect(
   poId?: string | null,
@@ -164,7 +195,7 @@ export async function startLovableGmailConnect(
     return {
       status: "unconfigured",
       message:
-        "Lovable Gmail connector is not configured in preview mode. Continue with Gmail web compose below.",
+        "Gmail OAuth is not configured in preview mode. Continue with Gmail web compose below.",
     };
   }
 
@@ -177,7 +208,7 @@ export async function startLovableGmailConnect(
     callbackParams.set("po", poId.trim());
   }
   const redirectUri = `${origin.replace(/\/$/, "")}/auth/callback?${callbackParams.toString()}`;
-  const signInWithOAuth = deps.signInWithOAuth ?? lovable.auth.signInWithOAuth;
+  const signInWithOAuth = deps.signInWithOAuth ?? startSupabaseGmailOAuth;
 
   try {
     const result = await signInWithOAuth("google", {
@@ -198,7 +229,7 @@ export async function startLovableGmailConnect(
       consumePendingGmailConnect();
       return {
         status: "error",
-        message: result.error.message || "Could not connect Gmail through Lovable.",
+        message: result.error.message || "Could not connect Gmail with Google.",
       };
     }
 
@@ -210,7 +241,9 @@ export async function startLovableGmailConnect(
     consumePendingGmailConnect();
     return {
       status: "error",
-      message: err instanceof Error ? err.message : "Could not connect Gmail through Lovable.",
+      message: err instanceof Error ? err.message : "Could not connect Gmail with Google.",
     };
   }
 }
+
+export const startGmailConnect = startLovableGmailConnect;

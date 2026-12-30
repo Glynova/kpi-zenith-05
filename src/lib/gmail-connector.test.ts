@@ -5,7 +5,6 @@ import { startLovableGmailConnect } from "./gmail-broker";
 import {
   createPoGmailDraftOnServer,
   GMAIL_API_BASE,
-  GMAIL_GATEWAY_BASE,
   saveUserGmailBrokerConnection,
 } from "./gmail-connector.server";
 
@@ -186,7 +185,7 @@ describe("Lovable-brokered Gmail connector", () => {
           configured: true,
           connected: true,
           email: "buyer@daraven.ph",
-          mode: "lovable_oauth",
+          mode: "google_oauth",
           scope: "https://www.googleapis.com/auth/gmail.compose",
           gatewayConfigured: false,
         },
@@ -298,11 +297,9 @@ describe("Lovable-brokered Gmail connector", () => {
     });
   });
 
-  it("supports Lovable Connector Gateway per-user draft creation when LOVABLE_API_KEY and GMAIL_API_KEY are set", async () => {
+  it("returns disconnected cleanly when no Google OAuth token is supplied", async () => {
     process.env.SUPABASE_URL = "https://example.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-key";
-    process.env.LOVABLE_API_KEY = "lovable-key-123";
-    process.env.GMAIL_API_KEY = "gmail-conn-key-456";
 
     const admin = createFakeAdmin({
       po: basePo,
@@ -310,47 +307,19 @@ describe("Lovable-brokered Gmail connector", () => {
       items: baseItems,
     });
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const headers = (init?.headers ?? {}) as Record<string, string>;
-      if (url === `${GMAIL_GATEWAY_BASE}/gmail/v1/users/me/profile`) {
-        expect(headers.Authorization).toBe("Bearer lovable-key-123");
-        expect(headers["X-Connection-Api-Key"]).toBe("gmail-conn-key-456");
-        expect(headers["X-App-User-Id"]).toBe("user-42");
-        return new Response(JSON.stringify({ emailAddress: "staff@daraven.ph" }), { status: 200 });
-      }
-      if (url === `${GMAIL_GATEWAY_BASE}/gmail/v1/users/me/drafts`) {
-        expect(headers["X-App-User-Id"]).toBe("user-42");
-        return new Response(JSON.stringify({ id: "gw-draft-9", message: { id: "gw-msg-9" } }), {
-          status: 200,
-        });
-      }
-      return new Response("not found", { status: 404 });
+    const status = await saveUserGmailBrokerConnection(admin, {
+      userId: "user-42",
+      useGatewayProbe: true,
     });
+    expect(status.connected).toBe(false);
+    expect(status.mode).toBe("google_oauth");
+    expect(status.gatewayConfigured).toBe(false);
 
-    const status = await saveUserGmailBrokerConnection(
-      admin,
-      {
-        userId: "user-42",
-        useGatewayProbe: true,
-      },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
-    );
-    expect(status.connected).toBe(true);
-    expect(status.mode).toBe("lovable_gateway");
-    expect(status.email).toBe("staff@daraven.ph");
-
-    const draftResult = await createPoGmailDraftOnServer(
-      admin,
-      fakeSupabaseMember,
-      { userId: "user-42", businessId: "biz-1", poId: "po-1" },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
-    );
-    expect(draftResult).toMatchObject({
-      ok: true,
-      draftId: "gw-draft-9",
-      messageId: "gw-msg-9",
-      connectedEmail: "staff@daraven.ph",
+    const draftResult = await createPoGmailDraftOnServer(admin, fakeSupabaseMember, {
+      userId: "user-42",
+      businessId: "biz-1",
+      poId: "po-1",
     });
+    expect(draftResult).toMatchObject({ ok: false, code: "not_connected" });
   });
 });

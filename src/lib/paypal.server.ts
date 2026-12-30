@@ -2,8 +2,8 @@
  * Admin client bypasses generated table types; values are narrowed before use. */
 /**
  * PayPal REST API server client and checkout/capture orchestration.
- * Server-only: connector gateway or credentials are read from environment
- * variables and never exposed to the browser.
+ * Server-only: credentials are read from environment variables and never exposed
+ * to the browser. Uses PayPal's direct REST API and official webhook verification.
  */
 
 import { computeUsdPromoDiscount, PROMO_ERROR_MESSAGE } from "@/lib/affiliate";
@@ -19,20 +19,25 @@ import { nextPeriodEnd } from "@/lib/qrph-core";
 
 const LIVE_BASE = "https://api-m.paypal.com";
 const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
-const GATEWAY_BASE = "https://connector-gateway.lovable.dev/paypal";
 
 function getBaseUrl(): string {
   const mode = (readServerEnv("PAYPAL_MODE") || "live").toLowerCase();
   return mode === "sandbox" ? SANDBOX_BASE : LIVE_BASE;
 }
 
+export function isPayPalWebhookConfigured(): boolean {
+  return Boolean(
+    readServerEnv("PAYPAL_WEBHOOK_ID") &&
+    readServerEnv("PAYPAL_CLIENT_ID") &&
+    readServerEnv("PAYPAL_SECRET"),
+  );
+}
+
 async function getAccessToken(): Promise<string> {
   const clientId = readServerEnv("PAYPAL_CLIENT_ID");
   const clientSecret = readServerEnv("PAYPAL_SECRET");
   if (!clientId || !clientSecret) {
-    throw new Error(
-      "PayPal credentials (PAYPAL_CLIENT_ID and PAYPAL_SECRET) or connector gateway keys are not configured.",
-    );
+    throw new Error("PayPal credentials (PAYPAL_CLIENT_ID and PAYPAL_SECRET) are not configured.");
   }
 
   const res = await fetch(`${getBaseUrl()}/v1/oauth2/token`, {
@@ -57,21 +62,6 @@ async function getRequestContext(): Promise<{
   url: string;
   headers: Record<string, string>;
 }> {
-  const lovableApiKey = readServerEnv("LOVABLE_API_KEY");
-  const paypalApiKey = readServerEnv("PAYPAL_API_KEY");
-
-  if (lovableApiKey && paypalApiKey) {
-    return {
-      url: GATEWAY_BASE,
-      headers: {
-        Authorization: `Bearer ${lovableApiKey}`,
-        "X-Connection-Api-Key": paypalApiKey,
-        "Content-Type": "application/json",
-      },
-    };
-  }
-
-  // Fallback to direct client credentials
   const token = await getAccessToken();
   return {
     url: getBaseUrl(),
@@ -80,6 +70,73 @@ async function getRequestContext(): Promise<{
       "Content-Type": "application/json",
     },
   };
+}
+
+export type PayPalWebhookVerificationResult =
+  { valid: true } | { valid: false; status: 401 | 503; reason: string };
+
+/**
+ * Verifies an incoming PayPal webhook payload against PayPal's official
+ * `/v1/notifications/verify-webhook-signature` endpoint.
+ */
+export async function verifyPayPalWebhookSignature(
+  headers: Headers,
+  webhookEvent: unknown,
+  deps: {
+    fetchImpl?: typeof fetch;
+    webhookId?: string | null;
+    getContext?: typeof getRequestContext;
+  } = {},
+): Promise<PayPalWebhookVerificationResult> {
+  const webhookId =
+    deps.webhookId !== undefined ? deps.webhookId : readServerEnv("PAYPAL_WEBHOOK_ID");
+  if (!webhookId) {
+    return { valid: false, status: 503, reason: "PayPal webhook verification is not configured." };
+  }
+
+  const authAlgo = headers.get("paypal-auth-algo")?.trim();
+  const certUrl = headers.get("paypal-cert-url")?.trim();
+  const transmissionId = headers.get("paypal-transmission-id")?.trim();
+  const transmissionSig = headers.get("paypal-transmission-sig")?.trim();
+  const transmissionTime = headers.get("paypal-transmission-time")?.trim();
+
+  if (!authAlgo || !certUrl || !transmissionId || !transmissionSig || !transmissionTime) {
+    return { valid: false, status: 401, reason: "Missing PayPal signature headers." };
+  }
+
+  const getContext = deps.getContext ?? getRequestContext;
+  const fetchImpl = deps.fetchImpl ?? fetch;
+
+  try {
+    const ctx = await getContext();
+    const res = await fetchImpl(`${ctx.url}/v1/notifications/verify-webhook-signature`, {
+      method: "POST",
+      headers: ctx.headers,
+      body: JSON.stringify({
+        auth_algo: authAlgo,
+        cert_url: certUrl,
+        transmission_id: transmissionId,
+        transmission_sig: transmissionSig,
+        transmission_time: transmissionTime,
+        webhook_id: webhookId,
+        webhook_event: webhookEvent,
+      }),
+    });
+    if (!res.ok) {
+      return { valid: false, status: 401, reason: "PayPal signature verification failed." };
+    }
+    const data = (await res.json().catch(() => null)) as { verification_status?: string } | null;
+    if (data?.verification_status !== "SUCCESS") {
+      return { valid: false, status: 401, reason: "Invalid PayPal webhook signature." };
+    }
+    return { valid: true };
+  } catch (err) {
+    return {
+      valid: false,
+      status: 503,
+      reason: err instanceof Error ? err.message : "Could not reach PayPal verification endpoint.",
+    };
+  }
 }
 
 export type PayPalOrderResult = {

@@ -1,10 +1,8 @@
-import { useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Mail } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 
-import { BackHeader, PrimaryButton } from "@/components/shop-ui";
-import { isSupabaseConfigured } from "@/lib/shop-store";
+import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/forgot-password")({
@@ -14,84 +12,58 @@ export const Route = createFileRoute("/forgot-password")({
 function ForgotPasswordPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  const [sending, setSending] = useState(false);
-  const cloudConfigured = isSupabaseConfigured();
+  const [submitting, setSubmitting] = useState(false);
 
-  async function handleSend(e: React.FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!cloudConfigured) {
-      toast.info("Local preview mode is active. Sign in directly from the sign-in screen.");
-      navigate({ to: "/auth" });
+    const clean = email.trim();
+    if (!clean) {
+      toast.error("Enter your email address.");
       return;
     }
-    if (!email.trim()) {
-      toast.error("Please enter your email.");
-      return;
-    }
-
-    setSending(true);
+    setSubmitting(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      const { error } = await supabase.auth.resetPasswordForEmail(clean, {
         redirectTo: `${window.location.origin}/reset-password`,
       });
       if (error) {
         toast.error(error.message);
         return;
       }
-
-      navigate({ to: "/check-email", search: { email: email.trim(), purpose: "reset" } });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not send password reset link.");
+      navigate({ to: "/check-email", search: { email: clean, purpose: "reset" } });
     } finally {
-      setSending(false);
+      setSubmitting(false);
     }
   }
 
   return (
-    <div className="public-jakarta min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
-      <div className="mx-auto w-full max-w-[440px]">
-        <BackHeader
-          title="Forgot password"
-          subtitle="We'll email your reset link."
-          backTo="/auth"
-        />
-
-        {!cloudConfigured && (
-          <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
-            Local preview mode is active — email reset links are not sent here.{" "}
-            <Link to="/auth" className="font-bold underline">
-              Back to sign in
-            </Link>
-          </div>
-        )}
-
-        <form
-          onSubmit={handleSend}
-          className="space-y-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:p-6"
-        >
-          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-secondary text-primary">
-            <Mail className="size-6" />
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-sm font-semibold text-foreground">Email address</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@yourshop.ph"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
-            />
-          </div>
-
-          <PrimaryButton type="submit" disabled={sending}>
-            {!cloudConfigured
-              ? "Continue to sign in"
-              : sending
-                ? "Sending link..."
-                : "Send reset link"}
-          </PrimaryButton>
-        </form>
+    <div className="min-h-dvh bg-background px-5 py-8 sm:flex sm:flex-col sm:justify-center">
+      <div className="mx-auto w-full max-w-[440px] space-y-5">
+        <BackHeader title="Forgot password" backTo="/auth" />
+        <GroupCard className="p-6">
+          <p className="text-sm text-muted-foreground">
+            Enter the email linked to your account and we&apos;ll send you a reset link.
+          </p>
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            <div>
+              <label htmlFor="reset-email" className="mb-1.5 block text-sm font-medium">
+                Email address
+              </label>
+              <input
+                id="reset-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="h-11 w-full rounded-[10px] border border-input bg-input-bg px-3.5 text-sm text-foreground outline-none focus:border-primary"
+              />
+            </div>
+            <PrimaryButton type="submit" disabled={submitting}>
+              {submitting ? "Sending…" : "Send reset link"}
+            </PrimaryButton>
+          </form>
+        </GroupCard>
       </div>
     </div>
   );

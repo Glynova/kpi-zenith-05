@@ -715,8 +715,8 @@ function OrdersToSuppliersPage() {
         setGmailStatus(outcome.statusInfo);
         toast.success(
           outcome.statusInfo.email
-            ? `Gmail connected (${outcome.statusInfo.email}) via Lovable.`
-            : "Gmail connected via Lovable.",
+            ? `Gmail connected (${outcome.statusInfo.email}) via Google.`
+            : "Gmail connected via Google.",
         );
         if (po) {
           await launchGmailDraftForPo(po);

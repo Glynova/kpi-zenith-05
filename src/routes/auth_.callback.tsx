@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { consumePendingGmailConnect, syncSessionGmailGrantToServer } from "@/lib/gmail-broker";
 import {
+  GOOGLE_OAUTH_POPUP_MESSAGE_TYPES,
   parseOAuthCallbackError,
   startGoogleSignIn,
   type ParsedOAuthCallbackError,
@@ -21,6 +22,7 @@ export type AuthCallbackSearch = {
   gmail_connect?: "1";
   po?: string;
   ref?: string;
+  popup?: "1";
 };
 
 export const Route = createFileRoute("/auth_/callback")({
@@ -32,6 +34,7 @@ export const Route = createFileRoute("/auth_/callback")({
     if (typeof search.po === "string" && search.po.trim()) out.po = search.po.trim();
     const cleanRef = sanitizeReferralHint(typeof search.ref === "string" ? search.ref : null);
     if (cleanRef) out.ref = cleanRef;
+    if (search.popup === "1" || search.popup === 1 || search.popup === true) out.popup = "1";
     return out;
   },
   head: () => ({
@@ -51,6 +54,19 @@ export const Route = createFileRoute("/auth_/callback")({
 const attemptedPkceCodes = new Set<string>();
 const attemptedOtpHashes = new Set<string>();
 
+function postToOpenerAndClose(payload: Record<string, unknown>): boolean {
+  if (typeof window === "undefined") return false;
+  const opener = window.opener as Window | null;
+  if (!opener || opener.closed || opener === window) return false;
+  try {
+    opener.postMessage(payload, window.location.origin);
+    window.close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function AuthCallback() {
   const navigate = useNavigate();
   const {
@@ -58,12 +74,66 @@ function AuthCallback() {
     gmail_connect: returnedGmailConnect,
     po: returnedPoId,
     ref: returnedRef,
+    popup: returnedPopup,
   } = Route.useSearch();
+  const isPopupMode = returnedPopup === "1";
   const [callbackError, setCallbackError] = useState<ParsedOAuthCallbackError | null>(null);
+  const [popupCompleted, setPopupCompleted] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     let active = true;
+    const params = new URLSearchParams(window.location.search);
+    const pkceCode = params.get("code");
+    const parsedError = parseOAuthCallbackError(window.location.hash, window.location.search);
+
+    if (parsedError) {
+      if (
+        isPopupMode &&
+        postToOpenerAndClose({
+          type: GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.ERROR,
+          code: parsedError.code,
+          description: parsedError.description,
+          message: parsedError.message,
+        })
+      ) {
+        setCallbackError(parsedError);
+        return;
+      }
+
+      setCallbackError(parsedError);
+      // Clear stale error fragment from the URL while preserving query params like ?invite=...
+      if (window.location.hash) {
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${window.location.search}`,
+        );
+      }
+      return;
+    }
+
+    // In popup mode, hand only the single-use PKCE authorization code back to the opener
+    // so the opener exchanges it using its own verifier without passing tokens over postMessage.
+    if (isPopupMode && pkceCode) {
+      if (
+        postToOpenerAndClose({
+          type: GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.CODE,
+          code: pkceCode,
+        })
+      ) {
+        params.delete("code");
+        const nextSearch = params.toString();
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`,
+        );
+        setPopupCompleted(true);
+        return;
+      }
+    }
+
     if (!hasConfiguredSupabaseEnv()) {
       void (async () => {
         const invite = returnedInvite ?? sessionStorage.getItem(PENDING_INVITE_KEY);
@@ -77,19 +147,6 @@ function AuthCallback() {
       return () => {
         active = false;
       };
-    }
-    const parsedError = parseOAuthCallbackError(window.location.hash, window.location.search);
-    if (parsedError) {
-      setCallbackError(parsedError);
-      // Clear stale error fragment from the URL while preserving query params like ?invite=...
-      if (window.location.hash) {
-        window.history.replaceState(
-          null,
-          "",
-          `${window.location.pathname}${window.location.search}`,
-        );
-      }
-      return;
     }
 
     let done = false;
@@ -108,6 +165,17 @@ function AuthCallback() {
         const activeRef = sanitizeReferralHint(returnedRef) ?? metaRef;
         if (activeRef) {
           storeReferralCode(activeRef);
+        }
+
+        // If COOP severed window.opener during popup auth, finish here and let the user close.
+        if (isPopupMode) {
+          setPopupCompleted(true);
+          try {
+            window.close();
+          } catch {
+            // ignore close errors
+          }
+          return;
         }
 
         if (otpType === "recovery") {
@@ -152,8 +220,6 @@ function AuthCallback() {
       }
     };
 
-    const params = new URLSearchParams(window.location.search);
-    const pkceCode = params.get("code");
     const otpParams = parseCallbackOtpParams(window.location.search);
 
     if (pkceCode && !attemptedPkceCodes.has(pkceCode)) {
@@ -269,7 +335,7 @@ function AuthCallback() {
       sub.subscription.unsubscribe();
       window.clearTimeout(timeout);
     };
-  }, [navigate, returnedInvite, returnedGmailConnect, returnedPoId, returnedRef]);
+  }, [navigate, returnedInvite, returnedGmailConnect, returnedPoId, returnedRef, isPopupMode]);
 
   async function handleRetryGoogle() {
     setRetrying(true);
@@ -281,6 +347,29 @@ function AuthCallback() {
     } catch {
       setRetrying(false);
     }
+  }
+
+  if (popupCompleted) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <div className="shop-card w-full max-w-md rounded-2xl p-6 text-center sm:p-7">
+          <div className="mx-auto grid size-12 place-items-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="size-6" />
+          </div>
+          <h1 className="mt-4 font-display text-xl font-bold tracking-tight text-foreground">
+            Google sign-in complete
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            You can close this window and return to your Daraven workspace.
+          </p>
+          <div className="mt-6">
+            <Button type="button" onClick={() => window.close()}>
+              Close window
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (callbackError) {
@@ -303,7 +392,11 @@ function AuthCallback() {
             </p>
           )}
           <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
-            {isOtpError ? (
+            {isPopupMode ? (
+              <Button type="button" variant="outline" onClick={() => window.close()}>
+                Close window
+              </Button>
+            ) : isOtpError ? (
               <Button asChild>
                 <Link to="/auth">Back to sign in</Link>
               </Button>

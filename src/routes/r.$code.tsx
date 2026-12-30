@@ -1,5 +1,6 @@
-import { createFileRoute, useParams } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
+import { NotFoundView } from "@/components/not-found-view";
 import { PartnerInviteLandingCard } from "@/components/partner-invite-landing";
 import { resolvePublicPartnerReferral } from "@/lib/affiliate.functions";
 
@@ -11,18 +12,20 @@ export const Route = createFileRoute("/r/$code")({
         isRootPath: false,
       },
     }),
-  component: ReferralLandingPage,
+  component: ReferralCodeLandingPage,
 });
 
-function ReferralLandingPage() {
-  const { code } = useParams({ from: "/r/$code" });
+function ReferralCodeLandingPage() {
   const result = Route.useLoaderData();
+  if (!result.found) {
+    return <NotFoundView />;
+  }
 
   return (
     <PartnerInviteLandingCard
-      partnerName={result.found ? result.partnerName : null}
-      referralCode={result.found ? result.referralCode : code}
-      referralSlug={result.found ? result.referralSlug : null}
+      partnerName={result.partnerName}
+      referralCode={result.referralCode}
+      referralSlug={result.referralSlug}
     />
   );
 }

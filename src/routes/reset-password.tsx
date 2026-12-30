@@ -1,10 +1,8 @@
-import { useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Eye, EyeOff } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 
-import { BackHeader, PrimaryButton } from "@/components/shop-ui";
-import { isSupabaseConfigured } from "@/lib/shop-store";
+import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/reset-password")({
@@ -13,103 +11,71 @@ export const Route = createFileRoute("/reset-password")({
 
 function ResetPasswordPage() {
   const navigate = useNavigate();
-  const [pass, setPass] = useState("");
+  const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [showPass, setShowPass] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const cloudConfigured = isSupabaseConfigured();
+  const [submitting, setSubmitting] = useState(false);
 
-  async function handleSave(e: React.FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!cloudConfigured) {
-      toast.info("Local preview mode is active. Sign in directly from /auth.");
-      navigate({ to: "/auth" });
+    if (password.length < 8) {
+      toast.error("Password must be at least 8 characters.");
       return;
     }
-    if (pass.length < 6) {
-      toast.error("Use at least 6 characters.");
-      return;
-    }
-    if (pass !== confirm) {
+    if (password !== confirm) {
       toast.error("Passwords do not match.");
       return;
     }
-
-    setSaving(true);
+    setSubmitting(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: pass });
+      const { error } = await supabase.auth.updateUser({ password });
       if (error) {
         toast.error(error.message);
         return;
       }
-
-      toast.success("New password saved!");
-      navigate({ to: "/auth" });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not update password.");
+      toast.success("Password updated. You can now sign in.");
+      navigate({ to: "/auth", search: { mode: "signin" }, replace: true });
     } finally {
-      setSaving(false);
+      setSubmitting(false);
     }
   }
 
   return (
-    <div className="public-jakarta min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
-      <div className="mx-auto w-full max-w-[440px]">
-        <BackHeader
-          title="New password"
-          subtitle="Pick a strong password you can remember."
-          backTo="/auth"
-        />
-
-        {!cloudConfigured && (
-          <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
-            Local preview mode is active — passwords are not saved remotely here.{" "}
-            <Link to="/auth" className="font-bold underline">
-              Back to sign in
-            </Link>
-          </div>
-        )}
-
-        <form
-          onSubmit={handleSave}
-          className="space-y-4 rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border sm:p-6"
-        >
-          <div className="space-y-1.5">
-            <label className="text-sm font-semibold text-foreground">New password</label>
-            <div className="relative">
+    <div className="min-h-dvh bg-background px-5 py-8 sm:flex sm:flex-col sm:justify-center">
+      <div className="mx-auto w-full max-w-[440px] space-y-5">
+        <BackHeader title="Set new password" backTo="/auth" />
+        <GroupCard className="p-6">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="new-password" className="mb-1.5 block text-sm font-medium">
+                New password
+              </label>
               <input
-                type={showPass ? "text" : "password"}
-                value={pass}
-                onChange={(e) => setPass(e.target.value)}
-                placeholder="At least 6 characters"
-                className="h-12 w-full rounded-2xl border border-border bg-input-bg pl-4 pr-12 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                id="new-password"
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="h-11 w-full rounded-[10px] border border-input bg-input-bg px-3.5 text-sm text-foreground outline-none focus:border-primary"
               />
-              <button
-                type="button"
-                onClick={() => setShowPass((v) => !v)}
-                aria-label="Show password"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-              >
-                {showPass ? <EyeOff className="size-4.5" /> : <Eye className="size-4.5" />}
-              </button>
             </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-sm font-semibold text-foreground">Confirm password</label>
-            <input
-              type={showPass ? "text" : "password"}
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              placeholder="Type it again"
-              className="h-12 w-full rounded-2xl border border-border bg-input-bg px-4 text-base text-foreground focus:border-primary focus:bg-card focus:outline-none"
-            />
-          </div>
-
-          <PrimaryButton type="submit" disabled={saving}>
-            {!cloudConfigured ? "Continue to sign in" : saving ? "Saving..." : "Save new password"}
-          </PrimaryButton>
-        </form>
+            <div>
+              <label htmlFor="confirm-password" className="mb-1.5 block text-sm font-medium">
+                Confirm password
+              </label>
+              <input
+                id="confirm-password"
+                type="password"
+                required
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                className="h-11 w-full rounded-[10px] border border-input bg-input-bg px-3.5 text-sm text-foreground outline-none focus:border-primary"
+              />
+            </div>
+            <PrimaryButton type="submit" disabled={submitting}>
+              {submitting ? "Updating…" : "Update password"}
+            </PrimaryButton>
+          </form>
+        </GroupCard>
       </div>
     </div>
   );

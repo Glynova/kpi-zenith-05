@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
-import { PrimaryButton } from "@/components/shop-ui";
+
+import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
 
 export const Route = createFileRoute("/signed-out")({
   component: SignedOutPage,
@@ -10,20 +11,28 @@ function SignedOutPage() {
   const navigate = useNavigate();
 
   return (
-    <div className="public-jakarta flex min-h-screen items-center justify-center bg-background px-5 py-10 sm:px-8">
-      <div className="w-full max-w-sm rounded-[28px] bg-card p-8 text-center shadow-xs ring-1 ring-border">
-        <div className="mx-auto grid size-16 place-items-center rounded-3xl bg-secondary text-primary">
-          <LogOut className="size-7" />
-        </div>
-        <h1 className="mt-5 font-display text-[2rem] font-bold leading-tight text-foreground md:text-[3rem]">
-          You are signed out
-        </h1>
-        <p className="mt-2 text-base text-muted-foreground">
-          See you next shift. Your shop data stays saved.
-        </p>
-        <div className="mt-6">
-          <PrimaryButton onClick={() => navigate({ to: "/auth" })}>Sign back in</PrimaryButton>
-        </div>
+    <div className="min-h-dvh bg-background px-5 py-8 sm:flex sm:flex-col sm:justify-center">
+      <div className="mx-auto w-full max-w-[440px] space-y-5">
+        <BackHeader title="Signed out" backTo="/" />
+        <GroupCard className="p-6 text-center">
+          <div className="mx-auto grid size-14 place-items-center rounded-xl bg-muted text-muted-foreground">
+            <LogOut className="size-6" />
+          </div>
+          <h2 className="mt-4 font-display text-xl font-bold text-foreground">
+            You&apos;ve been signed out
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Your session has ended safely. Sign back in anytime to continue running your shop.
+          </p>
+          <div className="mt-6 space-y-2.5">
+            <PrimaryButton onClick={() => navigate({ to: "/auth", search: { mode: "signin" } })}>
+              Sign in again
+            </PrimaryButton>
+            <PrimaryButton variant="secondary" onClick={() => navigate({ to: "/" })}>
+              Go to home
+            </PrimaryButton>
+          </div>
+        </GroupCard>
       </div>
     </div>
   );
