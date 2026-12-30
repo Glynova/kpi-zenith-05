@@ -1,7 +1,7 @@
 -- =============== helpers ===============
 CREATE OR REPLACE FUNCTION public.gen_referral_code(_len int DEFAULT 8)
 RETURNS text LANGUAGE sql VOLATILE AS $$
-  SELECT upper(substr(replace(encode(gen_random_bytes(16), 'base64'), '/', ''), 1, _len));
+  SELECT upper(substr(replace(encode(extensions.gen_random_bytes(16), 'base64'), '/', ''), 1, _len));
 $$;
 
 -- =============== platform settings ===============
