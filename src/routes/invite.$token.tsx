@@ -1,59 +1,30 @@
-import { useEffect } from "react";
-import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 
-import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
-import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
+import { BackHeader, GroupCard } from "@/components/shop-ui";
 
 export const Route = createFileRoute("/invite/$token")({
-  component: TeamInviteLandingPage,
+  component: InviteTokenRoute,
 });
 
-function TeamInviteLandingPage() {
-  const { token } = useParams({ from: "/invite/$token" });
-  const navigate = useNavigate();
-  const validToken = isInviteToken(token);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !validToken) return;
-    try {
-      window.localStorage.setItem(PENDING_INVITE_KEY, token);
-    } catch {
-      // Ignore storage errors in restricted contexts.
-    }
-  }, [token, validToken]);
-
+function InviteTokenRoute() {
+  const { token } = Route.useParams();
   return (
-    <div className="min-h-dvh bg-background px-5 py-8 sm:flex sm:flex-col sm:justify-center">
-      <div className="mx-auto w-full max-w-[440px] space-y-5">
-        <BackHeader title="Team invite" backTo="/" />
-        <GroupCard className="p-6 text-center">
-          <h2 className="font-display text-xl font-bold text-foreground">
-            {validToken ? "You're invited to join a Daraven workspace" : "Invite link unavailable"}
-          </h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {validToken
-              ? "Sign in or create your account to accept this team invitation."
-              : "This invitation token appears invalid or incomplete. Ask your shop owner for a fresh link."}
+    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+      <div className="mx-auto w-full max-w-[440px] space-y-4">
+        <BackHeader title="Team invitation" backTo="/" />
+        <GroupCard className="space-y-3 p-6 text-center">
+          <h1 className="font-display text-xl font-bold text-foreground">You&apos;re invited</h1>
+          <p className="text-sm text-muted-foreground">
+            Sign in or create an account to accept invitation token{" "}
+            <span className="font-mono text-xs">{token.slice(0, 8)}...</span>
           </p>
-          <div className="mt-5 space-y-2.5">
-            {validToken ? (
-              <>
-                <PrimaryButton
-                  onClick={() => navigate({ to: "/auth", search: { mode: "signup" } })}
-                >
-                  Create account
-                </PrimaryButton>
-                <PrimaryButton
-                  variant="secondary"
-                  onClick={() => navigate({ to: "/auth", search: { mode: "signin" } })}
-                >
-                  Sign in instead
-                </PrimaryButton>
-              </>
-            ) : (
-              <PrimaryButton onClick={() => navigate({ to: "/" })}>Back to home</PrimaryButton>
-            )}
-          </div>
+          <Link
+            to="/auth"
+            search={{ mode: "signup" }}
+            className="inline-flex h-11 w-full items-center justify-center rounded-[10px] bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+          >
+            Continue to sign up
+          </Link>
         </GroupCard>
       </div>
     </div>

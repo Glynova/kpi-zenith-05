@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { LegalPage } from "@/components/legal-page";
 import {
+  LEGAL_ADDRESS,
   LEGAL_ENTITY_NAME,
   LEGAL_PARENT_ENTITY,
   LEGAL_VENUE,
@@ -12,73 +13,84 @@ import {
 import { buildPublicPageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/terms")({
-  head: () =>
-    buildPublicPageHead({
-      title: "Terms of Service — Daraven ERP & POS",
-      description: `Terms governing your use of the ${LEGAL_ENTITY_NAME} platform.`,
+  head: () => ({
+    ...buildPublicPageHead({
+      title: `Terms and Conditions | ${LEGAL_ENTITY_NAME}`,
+      description: `Terms and Conditions governing use of ${LEGAL_ENTITY_NAME} ERP & POS.`,
       path: "/terms",
     }),
-  component: TermsRoute,
+  }),
+  component: TermsPage,
 });
 
-function TermsRoute() {
+function TermsPage() {
   return (
     <LegalPage
       docKey="terms"
-      title="Terms of Service"
-      subtitle={`Service terms for ${LEGAL_ENTITY_NAME} workspaces and subscriptions.`}
+      title="Terms and Conditions"
+      subtitle={`These terms govern access to ${LEGAL_ENTITY_NAME} ERP & POS, operated by ${LEGAL_PARENT_ENTITY}.`}
       effectiveDate={TERMS_EFFECTIVE}
       version={TERMS_VERSION}
       summaryTitle="Summary"
       summaryBody={
         <p>
-          By accessing {LEGAL_ENTITY_NAME} (operated by {LEGAL_PARENT_ENTITY}), you agree to use the
-          service lawfully, protect team credentials, and review local tax settings with your
-          accountant.
+          By creating an account or accessing {LEGAL_ENTITY_NAME}, you agree to these terms, our
+          All-Access subscription billing rules, and our acceptable use standards.
         </p>
       }
       sections={[
         {
-          id: "accounts",
-          title: "1. Accounts & Workspaces",
+          id: "acceptance",
+          title: "Acceptance of Terms",
           body: (
             <p>
-              You are responsible for maintaining the security of your account credentials and for
-              all activity performed by authorized team members within your business workspace.
+              Access to {LEGAL_ENTITY_NAME} is provided by {LEGAL_PARENT_ENTITY} ({LEGAL_ADDRESS}).
+              Using the workspace confirms you are authorized to bind your business to these terms.
+            </p>
+          ),
+        },
+        {
+          id: "accounts",
+          title: "Accounts & Access",
+          body: (
+            <p>
+              You are responsible for safeguarding sign-in credentials, configuring team roles, and
+              maintaining accurate business tax and compliance settings.
             </p>
           ),
         },
         {
           id: "billing",
-          title: "2. Trials & Subscriptions",
+          title: "Subscriptions & Billing",
           body: (
             <p>
-              Subscriptions apply per business and renew according to the selected billing term
-              unless cancelled before the next billing cycle.
+              All-Access subscriptions cover one business per plan, starting with a 14-day free
+              trial for eligible new businesses. Fees are billed per selected term and displayed
+              before checkout.
             </p>
           ),
         },
         {
-          id: "compliance",
-          title: "3. Tax & Regulatory Compliance",
+          id: "tax-compliance",
+          title: "Tax & Compliance Notice",
           body: (
             <p>
-              While {LEGAL_ENTITY_NAME} provides reporting and audit tools, businesses remain
-              responsible for verifying filings, permits, and statutory settings with local
-              authorities.
+              {LEGAL_ENTITY_NAME} provides configurable tax, receipt, payroll, and journal tools.
+              You remain responsible for verifying filings, registrations, and local regulatory
+              requirements with your accountant or tax authority.
             </p>
           ),
         },
         {
           id: "venue",
-          title: "4. Governing Law & Support",
+          title: "Governing Law & Contact",
           body: (
             <p>
-              Disputes are subject to applicable law in {LEGAL_VENUE}. Contact support at{" "}
-              <a className="text-primary underline" href={`mailto:${SUPPORT_EMAIL}`}>
+              Disputes are subject to applicable laws with venue in {LEGAL_VENUE}. Contact{" "}
+              <a className="text-[var(--dl-sky)] hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>
                 {SUPPORT_EMAIL}
-              </a>
-              .
+              </a>{" "}
+              for support or legal notices.
             </p>
           ),
         },

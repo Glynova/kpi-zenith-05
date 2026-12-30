@@ -1,46 +1,38 @@
-import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { MailCheck } from "lucide-react";
 
-import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
-
-type CheckEmailSearch = {
-  email?: string;
-  purpose?: string;
-};
+import { BackHeader, GroupCard } from "@/components/shop-ui";
+import { normalizeCheckEmailSearch } from "@/lib/auth-flow-helpers";
 
 export const Route = createFileRoute("/check-email")({
-  validateSearch: (search: Record<string, unknown>): CheckEmailSearch => ({
-    email: typeof search.email === "string" ? search.email : undefined,
-    purpose: typeof search.purpose === "string" ? search.purpose : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>) =>
+    normalizeCheckEmailSearch(search, (v) => (v && v.trim() ? v.trim() : null)),
   component: CheckEmailPage,
 });
 
 function CheckEmailPage() {
-  const navigate = useNavigate();
-  const { email, purpose } = useSearch({ from: "/check-email" });
-
+  const { email, purpose } = Route.useSearch();
   return (
-    <div className="min-h-dvh bg-background px-5 py-8 sm:flex sm:flex-col sm:justify-center">
-      <div className="mx-auto w-full max-w-[440px] space-y-5">
+    <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
+      <div className="mx-auto w-full max-w-[440px] space-y-4">
         <BackHeader title="Check your email" backTo="/auth" />
-        <GroupCard className="p-6 text-center">
-          <div className="mx-auto grid size-14 place-items-center rounded-xl bg-primary/10 text-primary">
-            <MailCheck className="size-7" />
+        <GroupCard className="space-y-3 p-6 text-center">
+          <div className="mx-auto grid size-12 place-items-center rounded-[10px] bg-secondary text-primary">
+            <MailCheck className="size-6" />
           </div>
-          <h2 className="mt-4 font-display text-xl font-bold text-foreground">
-            {purpose === "reset" ? "Reset link sent" : "Confirm your email"}
-          </h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            We sent a link to{" "}
-            <span className="font-semibold text-foreground">{email ?? "your email address"}</span>.
-            Open it to continue.
+          <h1 className="font-display text-xl font-bold text-foreground">
+            {purpose === "reset" ? "Password reset link sent" : "Confirm your email"}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {email ? `We sent a link to ${email}.` : "We sent a link to your inbox."} Open it to
+            continue.
           </p>
-          <div className="mt-6">
-            <PrimaryButton onClick={() => navigate({ to: "/auth", search: { mode: "signin" } })}>
-              Back to sign in
-            </PrimaryButton>
-          </div>
+          <Link
+            to="/auth"
+            className="mt-2 inline-flex h-11 w-full items-center justify-center rounded-[10px] border border-border bg-card px-4 text-sm font-semibold text-foreground transition hover:bg-muted/60"
+          >
+            Back to sign in
+          </Link>
         </GroupCard>
       </div>
     </div>

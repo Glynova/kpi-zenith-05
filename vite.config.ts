@@ -1,66 +1,32 @@
-import tailwindcss from "@tailwindcss/vite";
-import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-import viteReact from "@vitejs/plugin-react";
-import { nitro } from "nitro/vite";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type LovableViteTanstackOptions } from "@lovable.dev/vite-tanstack-config";
 
-import { classifyDemoVideoPath } from "./src/lib/demo-video-r2";
+const r2BucketName = process.env.CLOUDFLARE_R2_BUCKET_NAME?.trim() || "daraven-media";
 
-const nitroPreset =
-  process.env.NITRO_PRESET === "node-server" ? "node-server" : "cloudflare-module";
+const cloudflareNitroConfig = {
+  deployConfig: true,
+  nodeCompat: true,
+  wrangler: {
+    r2_buckets: [
+      {
+        binding: "DEMO_VIDEOS_BUCKET",
+        bucket_name: r2BucketName,
+      },
+    ],
+  },
+} as NonNullable<
+  Exclude<LovableViteTanstackOptions["nitro"], true | false | undefined>
+>["cloudflare"];
 
-function demoVideoSecurityGuard(): Plugin {
-  return {
-    name: "daraven-demo-video-security-guard",
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const rawUrl = req.url ?? "";
-        const pathname = rawUrl.split("?")[0] ?? "";
-        if (pathname.startsWith("/demo-videos/")) {
-          const classification = classifyDemoVideoPath(pathname);
-          if (classification.kind === "blocked") {
-            res.statusCode = 403;
-            res.setHeader("content-type", "text/plain; charset=utf-8");
-            res.setHeader("cache-control", "no-store");
-            res.setHeader("x-content-type-options", "nosniff");
-            res.end("Forbidden");
-            return;
-          }
-        }
-        next();
-      });
+export default defineConfig({
+  nitro: {
+    cloudflare: cloudflareNitroConfig,
+  },
+  hmrGate: false,
+  vite: {
+    server: {
+      host: "0.0.0.0",
+      port: 3000,
+      allowedHosts: true,
     },
-  };
-}
-
-export default defineConfig(({ command }) => ({
-  resolve: {
-    tsconfigPaths: true,
   },
-  server: {
-    host: "0.0.0.0",
-    port: 3000,
-    allowedHosts: true,
-  },
-  plugins: [
-    demoVideoSecurityGuard(),
-    tailwindcss(),
-    tanstackStart(),
-    ...(command === "build"
-      ? [
-          nitro(
-            nitroPreset === "cloudflare-module"
-              ? {
-                  preset: "cloudflare-module",
-                  cloudflare: {
-                    deployConfig: true,
-                    nodeCompat: true,
-                  },
-                }
-              : { preset: nitroPreset },
-          ),
-        ]
-      : []),
-    viteReact(),
-  ],
-}));
+});

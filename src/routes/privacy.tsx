@@ -12,72 +12,73 @@ import {
 import { buildPublicPageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/privacy")({
-  head: () =>
-    buildPublicPageHead({
-      title: "Privacy Policy — Daraven ERP & POS",
-      description: `How ${LEGAL_ENTITY_NAME} collects, protects, and processes workspace and account data.`,
+  head: () => ({
+    ...buildPublicPageHead({
+      title: `Privacy Policy | ${LEGAL_ENTITY_NAME}`,
+      description: `Privacy Policy explaining how ${LEGAL_ENTITY_NAME} handles business, staff, and customer data.`,
       path: "/privacy",
     }),
-  component: PrivacyRoute,
+  }),
+  component: PrivacyPage,
 });
 
-function PrivacyRoute() {
+function PrivacyPage() {
   return (
     <LegalPage
       docKey="privacy"
       title="Privacy Policy"
-      subtitle={`How ${LEGAL_ENTITY_NAME} handles your account, shop, and customer records.`}
+      subtitle={`How ${LEGAL_ENTITY_NAME}, operated by ${LEGAL_PARENT_ENTITY}, collects, uses, and protects your workspace data.`}
       effectiveDate={PRIVACY_EFFECTIVE}
       version={PRIVACY_VERSION}
-      summaryTitle="Key privacy commitments"
+      summaryTitle="Summary"
       summaryBody={
         <p>
-          {LEGAL_ENTITY_NAME}, operated by {LEGAL_PARENT_ENTITY}, processes business data solely to
-          provide POS, inventory, accounting, and compliance workflows. We do not sell customer
-          data.
+          We process business, staff, and transaction records only to operate your POS, inventory,
+          payroll, and accounting workspace, and to comply with applicable data privacy laws.
         </p>
       }
       sections={[
         {
           id: "information-collected",
-          title: "1. Information We Collect",
+          title: "Information We Collect",
           body: (
             <p>
-              We collect account identifiers (such as email and name), business configuration,
-              inventory, sales transactions, and optional integration tokens authorized by you.
+              We store account credentials, business profile settings, catalog and inventory
+              records, sales transactions, payroll profiles, and audit logs entered into your
+              workspace.
             </p>
           ),
         },
         {
-          id: "how-we-use-data",
-          title: "2. How We Use Your Data",
+          id: "how-used",
+          title: "How We Use Information",
           body: (
             <p>
-              Your records are used to operate your workspace, sync offline queues, generate
-              receipts and tax reports, enforce access controls, and provide customer support.
+              Data is used to authenticate users, sync offline POS activity, calculate inventory and
+              tax reports, process billing, and provide customer support.
             </p>
           ),
         },
         {
           id: "security",
-          title: "3. Security & Retention",
+          title: "Security & Retention",
           body: (
             <p>
-              Sensitive credentials and integration tokens are restricted to server-side controls
-              and encrypted storage. You may request account export or deletion by contacting us.
+              Access is controlled through tenant-scoped policies, role permissions, and audit
+              trails. Records are retained while your account remains active or as required by law.
             </p>
           ),
         },
         {
           id: "contact",
-          title: "4. Contact",
+          title: "Your Rights & Contact",
           body: (
             <p>
-              Questions regarding this policy can be sent to{" "}
-              <a className="text-primary underline" href={`mailto:${SUPPORT_EMAIL}`}>
+              You may request access, correction, or deletion of personal data by contacting{" "}
+              <a className="text-[var(--dl-sky)] hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>
                 {SUPPORT_EMAIL}
               </a>{" "}
-              or {LEGAL_ADDRESS}.
+              or writing to {LEGAL_ADDRESS}.
             </p>
           ),
         },
