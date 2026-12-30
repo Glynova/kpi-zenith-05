@@ -26,7 +26,7 @@ This document summarizes the completed backend reconstruction, Lovable Cloud dec
 | Realtime channels | 1 (`qrph-payment-dialog` live QR settlement) | Native Supabase Realtime on new project |
 | Webhook routes | 2 (`/api/public/webhooks/paymongo`, `/api/public/webhooks/paypal`) | Both cryptographically verified |
 | Supabase Edge Function calls | 0 | All server logic runs natively inside TanStack Start server routes/functions |
-| Demo video R2 delivery | `DEMO_VIDEOS_BUCKET` (`daraven-media`) | Wired in `src/server.ts` + emitted in `.output/server/wrangler.json` via `vite.config.ts` |
+| Demo video R2 delivery | `DEMO_VIDEOS_BUCKET` (`daraven-media`) | Wired in `src/server.ts`; configure binding in your Wrangler config (not duplicated in `vite.config.ts`) |
 
 ---
 
@@ -59,7 +59,7 @@ This document summarizes the completed backend reconstruction, Lovable Cloud dec
 4. **R2 Demo Video Proxy Wiring (`src/server.ts`)**:
    - Wired `handleDemoVideoRequest(request, env)` ahead of TanStack Start SSR for byte-range `206`, `HEAD`, `ETag`, traversal-blocked, and SSRF-protected streaming from `DEMO_VIDEOS_BUCKET`.
 5. **Dual-Target Build Configuration (`vite.config.ts`, `package.json`)**:
-   - `NITRO_PRESET` controls the target, defaulting to `cloudflare-module` (generating `.output/server/wrangler.json` with `DEMO_VIDEOS_BUCKET` bound to `daraven-media`).
+   - `NITRO_PRESET` controls the target, defaulting to `cloudflare-module` (generating `.output/server/wrangler.json` and merging your root Wrangler config). Keep `DEMO_VIDEOS_BUCKET` defined only in your Wrangler config to prevent Nitro `defu` array concatenation duplicates.
    - `npm run build:node` builds the Node server bundle (`node-server` preset), and `npm run build:cf` explicitly targets `cloudflare-module`.
 
 ---
