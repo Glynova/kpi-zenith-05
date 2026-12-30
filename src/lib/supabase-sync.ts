@@ -4,7 +4,7 @@ import { readConfiguredEnv } from "@/lib/env";
 
 export const PRODUCT_IMAGES_BUCKET = "product-images";
 export const BACKUPS_BUCKET = "backups";
-export const EXPECTED_PROJECT_ID = "ykcbknwsdolavuhrqpik";
+export const EXPECTED_PROJECT_ID = "pjbnnblwmwnijfhgqyeq";
 export const EXPECTED_SUPABASE_URL = `https://${EXPECTED_PROJECT_ID}.supabase.co`;
 
 export type SupabaseEnvReport = {

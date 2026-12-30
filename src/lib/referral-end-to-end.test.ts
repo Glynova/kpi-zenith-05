@@ -172,7 +172,7 @@ describe("referral end-to-end persistence and attribution chain", () => {
       payout_details: {},
     };
 
-    const shareUrl = buildPartnerReferralUrlFromParts("https://ykcbknwsdolavuhrqpik.supabase.co", {
+    const shareUrl = buildPartnerReferralUrlFromParts("https://pjbnnblwmwnijfhgqyeq.supabase.co", {
       referralSlug: partnerRow.referral_slug,
       referralCode: partnerRow.referral_code,
       displayName: partnerRow.display_name,

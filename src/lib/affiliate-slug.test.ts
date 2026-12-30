@@ -65,7 +65,7 @@ describe("affiliate referral username slugs", () => {
   });
 
   it("enforces daraven.com origin and derives username path when displayName is available", () => {
-    expect(resolveDaravenReferralOrigin("https://ykcbknwsdolavuhrqpik.supabase.co")).toBe(
+    expect(resolveDaravenReferralOrigin("https://pjbnnblwmwnijfhgqyeq.supabase.co")).toBe(
       "https://daraven.com",
     );
     expect(resolveDaravenReferralOrigin("http://localhost:3000")).toBe("https://daraven.com");
@@ -79,7 +79,7 @@ describe("affiliate referral username slugs", () => {
     ).toBe("https://daraven.com/maria-santos");
 
     expect(
-      buildPartnerReferralUrlFromParts("https://ykcbknwsdolavuhrqpik.supabase.co", {
+      buildPartnerReferralUrlFromParts("https://pjbnnblwmwnijfhgqyeq.supabase.co", {
         referralSlug: null,
         referralCode: "MARVINSACU",
         displayName: "Marvin Sacu",

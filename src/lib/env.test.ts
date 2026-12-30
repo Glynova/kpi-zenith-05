@@ -15,8 +15,8 @@ describe("environment configuration helpers", () => {
   });
 
   it("accepts real values and non-placeholder test fixtures", () => {
-    expect(readConfiguredEnv("  https://ykcbknwsdolavuhrqpik.supabase.co  ")).toBe(
-      "https://ykcbknwsdolavuhrqpik.supabase.co",
+    expect(readConfiguredEnv("  https://pjbnnblwmwnijfhgqyeq.supabase.co  ")).toBe(
+      "https://pjbnnblwmwnijfhgqyeq.supabase.co",
     );
     expect(readConfiguredEnv("whsk_a")).toBe("whsk_a");
     expect(readConfiguredEnv("sk_test_123")).toBe("sk_test_123");

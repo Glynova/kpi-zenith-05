@@ -45,11 +45,11 @@ function emptySnapshot(): BackendSnapshot {
 describe("supabase-sync", () => {
   it("detects placeholder keys vs configured live keys", () => {
     const unconfigured = inspectSupabaseEnv({
-      SUPABASE_PROJECT_ID: "ykcbknwsdolavuhrqpik",
-      SUPABASE_URL: "https://ykcbknwsdolavuhrqpik.supabase.co",
+      SUPABASE_PROJECT_ID: "pjbnnblwmwnijfhgqyeq",
+      SUPABASE_URL: "https://pjbnnblwmwnijfhgqyeq.supabase.co",
       SUPABASE_PUBLISHABLE_KEY: "sb_publishable_placeholder",
       SUPABASE_SERVICE_ROLE_KEY: "",
-      VITE_SUPABASE_URL: "https://ykcbknwsdolavuhrqpik.supabase.co",
+      VITE_SUPABASE_URL: "https://pjbnnblwmwnijfhgqyeq.supabase.co",
       VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_placeholder",
     });
     expect(unconfigured.clientReady).toBe(false);
@@ -61,11 +61,11 @@ describe("supabase-sync", () => {
     ]);
 
     const configured = inspectSupabaseEnv({
-      SUPABASE_PROJECT_ID: "ykcbknwsdolavuhrqpik",
-      SUPABASE_URL: "https://ykcbknwsdolavuhrqpik.supabase.co",
+      SUPABASE_PROJECT_ID: "pjbnnblwmwnijfhgqyeq",
+      SUPABASE_URL: "https://pjbnnblwmwnijfhgqyeq.supabase.co",
       SUPABASE_PUBLISHABLE_KEY: "sb_publishable_live_abc",
       SUPABASE_SERVICE_ROLE_KEY: "sb_secret_live_xyz",
-      VITE_SUPABASE_URL: "https://ykcbknwsdolavuhrqpik.supabase.co",
+      VITE_SUPABASE_URL: "https://pjbnnblwmwnijfhgqyeq.supabase.co",
       VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_live_abc",
     });
     expect(configured.clientReady).toBe(true);
@@ -89,7 +89,7 @@ describe("supabase-sync", () => {
     expect(extractBucketObjectPath("product-images/b1/logo-123.png")).toBe("b1/logo-123.png");
     expect(
       extractBucketObjectPath(
-        "https://ykcbknwsdolavuhrqpik.supabase.co/storage/v1/object/public/product-images/b1/logo%20main.png?t=1",
+        "https://pjbnnblwmwnijfhgqyeq.supabase.co/storage/v1/object/public/product-images/b1/logo%20main.png?t=1",
       ),
     ).toBe("b1/logo main.png");
     expect(extractBucketObjectPath("https://cdn.example.com/external-logo.png")).toBeNull();
