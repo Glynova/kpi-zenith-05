@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --max-old-space-size=1024 ./node_modules/vite/bin/vite.js dev --host 0.0.0.0 --port 3000",
-    "build": "NODE_ENV=production node --max-old-space-size=768 ./node_modules/vite/bin/vite.js build",
+    "build": "cross-env NODE_ENV=production node --max-old-space-size=768 ./node_modules/vite/bin/vite.js build",
     "build:cf": "NODE_ENV=production NITRO_PRESET=cloudflare-module node --max-old-space-size=768 ./node_modules/vite/bin/vite.js build",
     "build:node": "NODE_ENV=production NITRO_PRESET=node-server node --max-old-space-size=768 ./node_modules/vite/bin/vite.js build",
     "deploy:cf": "npx wrangler deploy --config .output/server/wrangler.json",
@@ -89,6 +89,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "cross-env": "^10.1.0",
     "drizzle-kit": "^0.31.10",
     "drizzle-orm": "^0.45.2",
     "eslint": "^9.32.0",
