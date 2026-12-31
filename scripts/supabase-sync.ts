@@ -26,6 +26,7 @@ function loadDotEnvIfPresent() {
 function parseArgs(argv: string[]) {
   let apply = false;
   let checkEnvOnly = false;
+  let skipUsers = false;
   let backupBucket: string | undefined;
   let backupFile: string | undefined;
 
@@ -33,13 +34,14 @@ function parseArgs(argv: string[]) {
     const arg = argv[i];
     if (arg === "--apply") apply = true;
     else if (arg === "--check-env") checkEnvOnly = true;
+    else if (arg === "--skip-users") skipUsers = true;
     else if (arg === "--bucket" && argv[i + 1]) {
       backupBucket = argv[++i];
     } else if (arg === "--file" && argv[i + 1]) {
       backupFile = argv[++i];
     }
   }
-  return { apply, checkEnvOnly, backupBucket, backupFile };
+  return { apply, checkEnvOnly, skipUsers, backupBucket, backupFile };
 }
 
 async function main() {
@@ -54,6 +56,7 @@ async function main() {
     `Client Key : ${envReport.clientKeyConfigured ? "configured" : "MISSING/PLACEHOLDER"}`,
   );
   console.log(`Admin Key  : ${envReport.serviceRoleConfigured ? "configured" : "MISSING"}`);
+  console.log(`Skip Users : ${opts.skipUsers ? "YES (old accounts excluded)" : "NO"}`);
 
   if (opts.checkEnvOnly) {
     process.exit(envReport.adminReady && envReport.clientReady ? 0 : 1);
@@ -73,6 +76,7 @@ async function main() {
     apply: opts.apply,
     backupBucket: opts.backupBucket,
     backupFile: opts.backupFile,
+    skipUsers: opts.skipUsers,
   });
 
   console.log(`\n=== Live Backend Audit (${result.mode.toUpperCase()}) ===`);
@@ -126,7 +130,11 @@ async function main() {
       productsToInsert: result.plan.productsToInsert.length,
       expensesToInsert: result.plan.expensesToInsert.length,
     });
-    console.log("\nDry run complete. Re-run with `npm run db:sync:apply` to apply changes.");
+    console.log(
+      opts.skipUsers
+        ? "\nDry run complete (old users excluded). Re-run with `npm run db:sync:skip-users -- --apply` to apply changes."
+        : "\nDry run complete. Re-run with `npm run db:sync:apply` (or add `--skip-users`) to apply changes.",
+    );
   }
 }
 

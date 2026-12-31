@@ -736,6 +736,14 @@ export type BackupMergePlan = {
   conflicts: string[];
 };
 
+export type PlanBackupMergeOptions = {
+  /**
+   * When true, excludes old auth.users, profiles, platform_admin_allowlist entries,
+   * and any user-FK rows whose user ID does not already exist in the target project.
+   */
+  skipUsers?: boolean;
+};
+
 /**
  * Computes a non-destructive merge plan matching IDs first, then normalized emails / slugs.
  * Never overwrites existing live values; only backfills missing rows and null optional fields.
@@ -743,7 +751,9 @@ export type BackupMergePlan = {
 export function planBackupMerge(
   live: BackendSnapshot,
   manifest: NormalizedBackupManifest,
+  options?: PlanBackupMergeOptions,
 ): BackupMergePlan {
+  const skipUsers = Boolean(options?.skipUsers);
   const userIdMap: Record<string, string> = {};
   const businessIdMap: Record<string, string> = {};
   const conflicts: string[] = [];
@@ -764,6 +774,15 @@ export function planBackupMerge(
   for (const row of [...manifest.authUsers, ...manifest.profiles]) {
     const rawId = typeof row.id === "string" && row.id.trim() ? row.id.trim() : null;
     const email = normEmail(row.email);
+
+    if (skipUsers) {
+      // Strictly exclude old users: never create or remap old accounts by email.
+      if (rawId && liveAuthById.has(rawId)) {
+        userIdMap[rawId] = rawId;
+      }
+      continue;
+    }
+
     const liveAuth =
       (rawId && liveAuthById.get(rawId)) || (email && liveAuthByEmail.get(email)) || null;
     const liveProf =
@@ -796,45 +815,54 @@ export function planBackupMerge(
   const resolveUserId = (rawId: unknown): string | null => {
     if (typeof rawId !== "string" || !rawId.trim()) return null;
     const id = rawId.trim();
+    if (skipUsers) {
+      return userIdMap[id] ?? (liveAuthById.has(id) ? id : null);
+    }
     return userIdMap[id] ?? id;
   };
 
   // Profiles to upsert (backfill missing or null fields)
   const profilesToUpsert: Record<string, any>[] = [];
   const seenProfileIds = new Set<string>();
-  for (const p of manifest.profiles) {
-    const uid = resolveUserId(p.id);
-    if (!uid || seenProfileIds.has(uid)) continue;
-    seenProfileIds.add(uid);
-    const liveProf = liveProfileById.get(uid);
-    if (!liveProf) {
-      profilesToUpsert.push({
-        id: uid,
-        email: p.email ?? null,
-        full_name: p.full_name ?? null,
-        avatar_url: p.avatar_url ?? null,
-      });
-    } else {
-      const patch: Record<string, any> = {};
-      if (!liveProf.email && p.email) patch.email = p.email;
-      if (!liveProf.full_name && p.full_name) patch.full_name = p.full_name;
-      if (!liveProf.avatar_url && p.avatar_url) patch.avatar_url = p.avatar_url;
-      if (Object.keys(patch).length > 0) {
-        profilesToUpsert.push({ id: uid, ...patch });
+  if (!skipUsers) {
+    for (const p of manifest.profiles) {
+      const uid = resolveUserId(p.id);
+      if (!uid || seenProfileIds.has(uid)) continue;
+      seenProfileIds.add(uid);
+      const liveProf = liveProfileById.get(uid);
+      if (!liveProf) {
+        profilesToUpsert.push({
+          id: uid,
+          email: p.email ?? null,
+          full_name: p.full_name ?? null,
+          avatar_url: p.avatar_url ?? null,
+        });
+      } else {
+        const patch: Record<string, any> = {};
+        if (!liveProf.email && p.email) patch.email = p.email;
+        if (!liveProf.full_name && p.full_name) patch.full_name = p.full_name;
+        if (!liveProf.avatar_url && p.avatar_url) patch.avatar_url = p.avatar_url;
+        if (Object.keys(patch).length > 0) {
+          profilesToUpsert.push({ id: uid, ...patch });
+        }
       }
     }
-  }
-  // Ensure live Auth users lacking profiles also get backfilled
-  for (const u of live.authUsers) {
-    if (!liveProfileById.has(u.id) && !seenProfileIds.has(u.id)) {
-      seenProfileIds.add(u.id);
-      profilesToUpsert.push({
-        id: u.id,
-        email: u.email ?? null,
-        full_name: (u.user_metadata?.full_name as string | undefined) ?? null,
-        avatar_url: (u.user_metadata?.avatar_url as string | undefined) ?? null,
-      });
+    // Ensure live Auth users lacking profiles also get backfilled
+    for (const u of live.authUsers) {
+      if (!liveProfileById.has(u.id) && !seenProfileIds.has(u.id)) {
+        seenProfileIds.add(u.id);
+        profilesToUpsert.push({
+          id: u.id,
+          email: u.email ?? null,
+          full_name: (u.user_metadata?.full_name as string | undefined) ?? null,
+          avatar_url: (u.user_metadata?.avatar_url as string | undefined) ?? null,
+        });
+      }
     }
+  } else if (manifest.authUsers.length > 0 || manifest.profiles.length > 0) {
+    conflicts.push(
+      `skipUsers: skipped ${manifest.authUsers.length} backup auth user(s) and ${manifest.profiles.length} backup profile(s)`,
+    );
   }
 
   // Businesses matching (ID -> slug -> name+created_by)
@@ -916,7 +944,14 @@ export function planBackupMerge(
   for (const m of manifest.userBusinesses) {
     const bid = resolveBizId(m.business_id);
     const uid = resolveUserId(m.user_id);
-    if (!bid || !uid) continue;
+    if (!bid || !uid) {
+      if (skipUsers && m.user_id && !uid) {
+        conflicts.push(
+          `membership:${String(m.user_id)}: skipped because old user does not exist in target project`,
+        );
+      }
+      continue;
+    }
     const key = `${bid}:${uid}`;
     if (existingMembershipKeys.has(key)) continue;
     existingMembershipKeys.add(key);
@@ -928,16 +963,18 @@ export function planBackupMerge(
     });
   }
 
-  for (const b of live.businesses) {
-    const key = `${String(b.id)}:${String(b.created_by)}`;
-    if (liveAuthById.has(String(b.created_by)) && !existingMembershipKeys.has(key)) {
-      existingMembershipKeys.add(key);
-      membershipsToInsert.push({
-        business_id: String(b.id),
-        user_id: String(b.created_by),
-        role: "owner",
-        status: "active",
-      });
+  if (!skipUsers) {
+    for (const b of live.businesses) {
+      const key = `${String(b.id)}:${String(b.created_by)}`;
+      if (liveAuthById.has(String(b.created_by)) && !existingMembershipKeys.has(key)) {
+        existingMembershipKeys.add(key);
+        membershipsToInsert.push({
+          business_id: String(b.id),
+          user_id: String(b.created_by),
+          role: "owner",
+          status: "active",
+        });
+      }
     }
   }
 
@@ -1068,11 +1105,17 @@ export function planBackupMerge(
     live.platformAdminAllowlist.map((a) => normEmail(a.email)).filter(Boolean),
   );
   const allowlistToInsert: Record<string, any>[] = [];
-  for (const a of manifest.platformAdminAllowlist) {
-    const email = normEmail(a.email);
-    if (!email || liveAllowlistEmails.has(email)) continue;
-    liveAllowlistEmails.add(email);
-    allowlistToInsert.push({ email, note: a.note ?? "Restored from backup" });
+  if (!skipUsers) {
+    for (const a of manifest.platformAdminAllowlist) {
+      const email = normEmail(a.email);
+      if (!email || liveAllowlistEmails.has(email)) continue;
+      liveAllowlistEmails.add(email);
+      allowlistToInsert.push({ email, note: a.note ?? "Restored from backup" });
+    }
+  } else if (manifest.platformAdminAllowlist.length > 0) {
+    conflicts.push(
+      `skipUsers: skipped ${manifest.platformAdminAllowlist.length} backup platform_admin_allowlist entry(s)`,
+    );
   }
 
   const userEmailById = new Map<string, string>();
@@ -1089,22 +1132,28 @@ export function planBackupMerge(
 
   const liveAdminUsers = new Set(live.platformAdmins.map((a) => String(a.user_id)));
   const platformAdminsToInsert: Record<string, any>[] = [];
-  for (const a of manifest.platformAdmins) {
-    const uid = resolveUserId(a.user_id);
-    if (!uid || liveAdminUsers.has(uid)) continue;
-    const email = userEmailById.get(uid) ?? "";
-    if (!email || !liveAllowlistEmails.has(email)) {
-      conflicts.push(
-        `platform_admin:${uid}: skipped restore because email "${email || "unknown"}" is not on platform_admin_allowlist`,
-      );
-      continue;
+  if (!skipUsers) {
+    for (const a of manifest.platformAdmins) {
+      const uid = resolveUserId(a.user_id);
+      if (!uid || liveAdminUsers.has(uid)) continue;
+      const email = userEmailById.get(uid) ?? "";
+      if (!email || !liveAllowlistEmails.has(email)) {
+        conflicts.push(
+          `platform_admin:${uid}: skipped restore because email "${email || "unknown"}" is not on platform_admin_allowlist`,
+        );
+        continue;
+      }
+      liveAdminUsers.add(uid);
+      platformAdminsToInsert.push({
+        user_id: uid,
+        role: a.role === "superadmin" ? "superadmin" : "admin",
+        status: a.status === "suspended" ? "suspended" : "active",
+      });
     }
-    liveAdminUsers.add(uid);
-    platformAdminsToInsert.push({
-      user_id: uid,
-      role: a.role === "superadmin" ? "superadmin" : "admin",
-      status: a.status === "suspended" ? "suspended" : "active",
-    });
+  } else if (manifest.platformAdmins.length > 0) {
+    conflicts.push(
+      `skipUsers: skipped ${manifest.platformAdmins.length} backup platform_admins row(s)`,
+    );
   }
 
   // Affiliates

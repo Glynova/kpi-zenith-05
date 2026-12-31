@@ -1,3 +1,6 @@
+-- Ordered copy of drizzle/migrations/0055_pos_header_totals_defaults.sql
+-- Part of reconstructed Daraven migration suite for pjbnnblwmwnijfhgqyeq
+
 -- Preserve the atomic POS implementation while normalizing its header totals
 -- before calling it. Missing totals are derived from item snapshots; supplied
 -- totals are rounded and remain subject to the existing database guards.

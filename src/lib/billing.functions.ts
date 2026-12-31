@@ -269,12 +269,14 @@ export const activateFreePromoSubscription = createServerFn({ method: "POST" })
     if (!plan) return { ok: false as const, reason: "Selected plan was not found." };
 
     const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
-    const { resolvePlanPhpAmount, termMonthsForPlan } = await import("@/lib/billing");
+    const { resolvePlanPhpAmount, resolvePlanUsdAmount, termMonthsForPlan } =
+      await import("@/lib/billing");
     const fx = await getUsdToPhpRateInfo();
     const phpAmount = resolvePlanPhpAmount(plan.price, plan.currency, fx.rate);
+    const usdAmount = resolvePlanUsdAmount(plan.price, plan.currency, fx.rate);
 
     const { redeemPromoCode, validatePromoCode } = await import("@/lib/affiliate.server");
-    const { PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
+    const { computeUsdPromoDiscount, PROMO_ERROR_MESSAGE } = await import("@/lib/affiliate");
     const check = await validatePromoCode(admin, {
       code: data.promoCode,
       businessId: data.businessId,
@@ -287,7 +289,15 @@ export const activateFreePromoSubscription = createServerFn({ method: "POST" })
         reason: PROMO_ERROR_MESSAGE[check.error] ?? "This promo code cannot be used.",
       };
     }
-    if (check.finalAmount > 0) {
+    const usdPromo = computeUsdPromoDiscount({
+      usdAmount,
+      discountType: check.promo.discount_type,
+      discountValue: Number(check.promo.discount_value),
+      fxRate: fx.rate,
+    });
+    const isFreeEligible =
+      check.finalAmount <= 0 || (usdPromo.finalUsd <= 0 && check.minimumApplied);
+    if (!isFreeEligible) {
       return {
         ok: false as const,
         reason: "This promo code does not cover 100% of the plan total.",
@@ -733,20 +743,71 @@ export const amIPlatformAdmin = createServerFn({ method: "GET" })
       throw new Error(error.message);
     }
     if (!data) {
-      return { isPlatformAdmin: false, role: null, capabilities: null };
+      return {
+        isPlatformAdmin: false,
+        role: null,
+        capabilities: null,
+        adminConfigIssue: null as {
+          status: "unconfigured" | "invalid_key" | "unreachable";
+          missingKeys: string[];
+          keyKind: import("@/lib/env").SupabaseServiceRoleKeyKind;
+          message: string;
+        } | null,
+      };
     }
-    const { readServerSupabaseEnv } = await import("@/lib/env");
-    const { url, serviceRoleKey } = readServerSupabaseEnv();
-    const hasAdminCreds = Boolean(url && serviceRoleKey);
-    if (hasAdminCreds) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { resolvePlatformAdminAccess } = await import("@/lib/admin-team.server");
-      const resolved = await resolvePlatformAdminAccess(supabaseAdmin as any, context.userId);
-      if (resolved) {
-        return {
-          isPlatformAdmin: true,
-          role: resolved.role,
-          capabilities: resolved.capabilities,
+    const { classifySupabaseServiceRoleKey, readServerSupabaseEnv } = await import("@/lib/env");
+    const { url, publishableKey, serviceRoleKey } = readServerSupabaseEnv();
+    const keyKind = classifySupabaseServiceRoleKey(serviceRoleKey);
+    const missingKeys = [
+      ...(!url ? ["SUPABASE_URL"] : []),
+      ...(!publishableKey ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
+      ...(!serviceRoleKey ? ["SUPABASE_SERVICE_ROLE_KEY"] : []),
+    ];
+    let adminConfigIssue: {
+      status: "unconfigured" | "invalid_key" | "unreachable";
+      missingKeys: string[];
+      keyKind: import("@/lib/env").SupabaseServiceRoleKeyKind;
+      message: string;
+    } | null = null;
+
+    if (missingKeys.length > 0) {
+      adminConfigIssue = {
+        status: "unconfigured",
+        missingKeys,
+        keyKind,
+        message: `Missing required server secret(s): ${missingKeys.join(", ")}. Set them in Settings > Secrets.`,
+      };
+    } else if (keyKind === "publishable_mistake") {
+      adminConfigIssue = {
+        status: "invalid_key",
+        missingKeys: [],
+        keyKind,
+        message:
+          "SUPABASE_SERVICE_ROLE_KEY looks like a publishable or anon key. Replace it in Settings > Secrets with the Supabase service role / secret key.",
+      };
+    } else {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { resolvePlatformAdminAccess } = await import("@/lib/admin-team.server");
+        const resolved = await resolvePlatformAdminAccess(supabaseAdmin as any, context.userId);
+        if (resolved) {
+          return {
+            isPlatformAdmin: true,
+            role: resolved.role,
+            capabilities: resolved.capabilities,
+            adminConfigIssue: null,
+          };
+        }
+      } catch (err) {
+        const { isSupabaseKeyOrAuthError } = await import("@/lib/supabase-recovery.server");
+        const isKeyErr = isSupabaseKeyOrAuthError(err);
+        adminConfigIssue = {
+          status: isKeyErr ? "invalid_key" : "unreachable",
+          missingKeys: [],
+          keyKind,
+          message: isKeyErr
+            ? "Supabase rejected the configured SUPABASE_SERVICE_ROLE_KEY. Verify the latest service role / secret key in Settings > Secrets."
+            : "Could not reach Supabase with the server admin key. Check SUPABASE_URL and retry.",
         };
       }
     }
@@ -756,6 +817,7 @@ export const amIPlatformAdmin = createServerFn({ method: "GET" })
       isPlatformAdmin: true,
       role,
       capabilities: getAdminCapabilities(role),
+      adminConfigIssue,
     };
   });
 

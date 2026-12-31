@@ -158,7 +158,24 @@ function createPromoAdminMock(seed: Record<string, any[]>) {
         return chain;
       },
       ilike(col: string, val: string) {
-        filters.push((r) => String(r[col] ?? "").toLowerCase() === val.toLowerCase());
+        // Simulate PostgREST/Postgres ILIKE with \% and \_ escapes
+        const regexStr =
+          "^" +
+          val
+            .split(/(\\[%_\\])/)
+            .map((part) => {
+              if (part === "\\%") return "%";
+              if (part === "\\_") return "_";
+              if (part === "\\\\") return "\\\\";
+              return part
+                .replace(/[.*+?^${}()|[\]]/g, "\\$&")
+                .replace(/%/g, ".*")
+                .replace(/_/g, ".");
+            })
+            .join("") +
+          "$";
+        const re = new RegExp(regexStr, "i");
+        filters.push((r) => re.test(String(r[col] ?? "")));
         return chain;
       },
       in(col: string, vals: any[]) {
@@ -409,6 +426,38 @@ describe("validatePromoCode server rules", () => {
       amount: 12528,
     });
     expect(res.ok).toBe(true);
+  });
+
+  it("rejects SQL wildcard promo inputs and matches underscore codes literally", async () => {
+    const admin = createPromoAdminMock({
+      promo_codes: [{ ...basePromo, id: "p-under", code: "LAUNCH_20" }],
+    });
+
+    expect(
+      await validatePromoCode(admin, {
+        code: "%",
+        businessId: "biz-1",
+        planSlug: "all_access_1y",
+        amount: 12528,
+      }),
+    ).toEqual({ ok: false, error: "not_found" });
+
+    expect(
+      await validatePromoCode(admin, {
+        code: "LAUNCHA20",
+        businessId: "biz-1",
+        planSlug: "all_access_1y",
+        amount: 12528,
+      }),
+    ).toEqual({ ok: false, error: "not_found" });
+
+    const exact = await validatePromoCode(admin, {
+      code: "launch_20",
+      businessId: "biz-1",
+      planSlug: "all_access_1y",
+      amount: 12528,
+    });
+    expect(exact.ok).toBe(true);
   });
 });
 

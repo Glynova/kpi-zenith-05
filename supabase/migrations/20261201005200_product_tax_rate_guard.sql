@@ -1,3 +1,6 @@
+-- Ordered copy of drizzle/migrations/0052_product_tax_rate_guard.sql
+-- Part of reconstructed Daraven migration suite for pjbnnblwmwnijfhgqyeq
+
 CREATE OR REPLACE FUNCTION public.validate_sale_tax_for_items(
   _sale_id uuid,
   _business_id uuid,

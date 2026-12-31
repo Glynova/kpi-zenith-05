@@ -6,7 +6,7 @@ import {
   type PlatformAdminRole,
   type PlatformAdminStatus,
 } from "@/lib/admin-roles";
-import { readServerEnv } from "@/lib/env";
+import { readServerEnv, readServerSupabaseEnv } from "@/lib/env";
 import {
   APP_URL,
   buildAdminInviteUrl,
@@ -1336,10 +1336,11 @@ export async function acceptAdminTeamInviteNewUser(
   }
 
   try {
-    const supabaseUrl = readServerEnv("SUPABASE_URL");
-    const publishableKey = readServerEnv("SUPABASE_PUBLISHABLE_KEY");
+    const { url: supabaseUrl, publishableKey } = readServerSupabaseEnv();
     if (!supabaseUrl || !publishableKey) {
-      throw new Error("Supabase public client configuration is missing.");
+      throw new Error(
+        "Supabase public client configuration is missing (SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY).",
+      );
     }
     const { createClient } = await import("@supabase/supabase-js");
     const userClient = createClient<Database>(supabaseUrl, publishableKey, {

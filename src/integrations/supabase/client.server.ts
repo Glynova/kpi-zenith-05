@@ -5,7 +5,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
 import { createMockSupabaseClient } from "./mock";
-import { readServerSupabaseEnv } from "@/lib/env";
+import { classifySupabaseServiceRoleKey, readServerSupabaseEnv } from "@/lib/env";
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -34,17 +34,22 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
   };
 }
 
-function createSupabaseAdminClient() {
-  const { url: SUPABASE_URL, serviceRoleKey: SUPABASE_SERVICE_ROLE_KEY } = readServerSupabaseEnv();
-
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+function createSupabaseAdminClient(url: string | null, serviceRoleKey: string | null) {
+  if (!url || !serviceRoleKey) {
     console.warn("[Preview] Supabase admin not configured — using offline mock client");
     return createMockSupabaseClient() as unknown as ReturnType<typeof createClient<Database>>;
   }
 
-  return createClient<Database>(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+  if (classifySupabaseServiceRoleKey(serviceRoleKey) === "publishable_mistake") {
+    console.warn(
+      "[Supabase] SUPABASE_SERVICE_ROLE_KEY appears to be a publishable or anon key — refusing admin client initialization.",
+    );
+    return createMockSupabaseClient() as unknown as ReturnType<typeof createClient<Database>>;
+  }
+
+  return createClient<Database>(url, serviceRoleKey, {
     global: {
-      fetch: createSupabaseFetch(SUPABASE_SERVICE_ROLE_KEY),
+      fetch: createSupabaseFetch(serviceRoleKey),
     },
     auth: {
       storage: undefined,
@@ -55,6 +60,17 @@ function createSupabaseAdminClient() {
 }
 
 let _supabaseAdmin: ReturnType<typeof createSupabaseAdminClient> | undefined;
+let _cachedAdminFingerprint: string | undefined;
+
+function getSupabaseAdminClient() {
+  const { url, serviceRoleKey } = readServerSupabaseEnv();
+  const fingerprint = `${url ?? ""}\0${serviceRoleKey ?? ""}`;
+  if (!_supabaseAdmin || _cachedAdminFingerprint !== fingerprint) {
+    _supabaseAdmin = createSupabaseAdminClient(url, serviceRoleKey);
+    _cachedAdminFingerprint = fingerprint;
+  }
+  return _supabaseAdmin;
+}
 
 // Server-side Supabase client with service role - bypasses RLS
 // SECURITY: Only use this for trusted server-side operations, never expose to client code
@@ -62,7 +78,7 @@ let _supabaseAdmin: ReturnType<typeof createSupabaseAdminClient> | undefined;
 // Top-level import is safe only in other .server.ts modules - route files and *.functions.ts ship to the client bundle.
 export const supabaseAdmin = new Proxy({} as ReturnType<typeof createSupabaseAdminClient>, {
   get(_, prop, receiver) {
-    if (!_supabaseAdmin) _supabaseAdmin = createSupabaseAdminClient();
-    return Reflect.get(_supabaseAdmin, prop, receiver);
+    const client = getSupabaseAdminClient();
+    return Reflect.get(client, prop, receiver);
   },
 });

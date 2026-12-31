@@ -288,13 +288,17 @@ export const previewPromoCode = createServerFn({ method: "POST" })
       throw new Error("Forbidden");
     }
 
-    const { readServerSupabaseEnv } = await import("@/lib/env");
+    const { classifySupabaseServiceRoleKey, readServerSupabaseEnv } = await import("@/lib/env");
     const envCfg = readServerSupabaseEnv();
-    if (!envCfg.url || !envCfg.serviceRoleKey) {
+    if (
+      !envCfg.url ||
+      !envCfg.serviceRoleKey ||
+      classifySupabaseServiceRoleKey(envCfg.serviceRoleKey) === "publishable_mistake"
+    ) {
       return {
         ok: false as const,
-        message: "Promo validation requires a live database connection.",
-        reason: "Promo validation requires a live database connection.",
+        message: "Promo validation requires a live database connection with a valid server key.",
+        reason: "Promo validation requires a live database connection with a valid server key.",
       };
     }
 

@@ -1,3 +1,7 @@
+-- NOTE: Review-only fail-closed commerce ingest RPC. Verify prerequisites
+-- (create_sale, complete_sale, next_doc_number, sale_line_totals, inventory_reservations)
+-- exist on target pjbnnblwmwnijfhgqyeq before executing this file.
+
 -- Payment-gated, tenant-safe external order lifecycle.
 -- Review-only: do not apply until its prerequisites are present in the selected migration stream.
 -- The Drizzle history currently does not define create_sale or inventory_reservations;
@@ -365,7 +369,7 @@ CREATE TRIGGER guard_active_reservations_trg
   FOR EACH ROW EXECUTE FUNCTION public.guard_active_reservations_on_movement();
 REVOKE ALL ON FUNCTION public.guard_active_reservations_on_movement() FROM PUBLIC, anon, authenticated;
 
-CREATE TABLE public.commerce_order_events (
+CREATE TABLE IF NOT EXISTS public.commerce_order_events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   external_order_id uuid NOT NULL,
@@ -390,7 +394,7 @@ ALTER TABLE public.commerce_order_events ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "commerce_order_events read" ON public.commerce_order_events
   FOR SELECT TO authenticated USING (public.is_business_member(business_id));
 
-CREATE TABLE public.external_order_refunds (
+CREATE TABLE IF NOT EXISTS public.external_order_refunds (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   external_order_id uuid NOT NULL,

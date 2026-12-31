@@ -1,3 +1,5 @@
+-- Ordered copy of drizzle/pending/02_commerce_listings_allocations.sql
+
 -- Commerce listings and allocation rules.
 -- Rollback (only while empty): DROP TABLE public.commerce_allocations; DROP TABLE public.commerce_listings;
 
@@ -8,7 +10,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS product_variants_id_business_product_uq
 CREATE UNIQUE INDEX IF NOT EXISTS warehouses_id_business_uq
   ON public.warehouses (id, business_id);
 
-CREATE TABLE public.commerce_listings (
+CREATE TABLE IF NOT EXISTS public.commerce_listings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   connection_id uuid NOT NULL,
@@ -66,7 +68,7 @@ CREATE TRIGGER commerce_listing_mapping_guard
   FOR EACH ROW EXECUTE FUNCTION public.guard_commerce_listing_mapping();
 REVOKE ALL ON FUNCTION public.guard_commerce_listing_mapping() FROM PUBLIC, anon, authenticated;
 
-CREATE TABLE public.commerce_allocations (
+CREATE TABLE IF NOT EXISTS public.commerce_allocations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   listing_id uuid NOT NULL,

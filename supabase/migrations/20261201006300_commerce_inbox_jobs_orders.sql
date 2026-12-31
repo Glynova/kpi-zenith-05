@@ -1,3 +1,5 @@
+-- Ordered copy of drizzle/pending/03_commerce_inbox_jobs_orders.sql
+
 -- Commerce webhook inbox, server jobs, and normalized external orders.
 -- Raw provider payloads are separated from member-readable operational metadata.
 
@@ -6,7 +8,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS sales_id_business_uq
 CREATE UNIQUE INDEX IF NOT EXISTS customers_id_business_uq
   ON public.customers (id, business_id);
 
-CREATE TABLE public.commerce_webhook_inbox (
+CREATE TABLE IF NOT EXISTS public.commerce_webhook_inbox (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   connection_id uuid NOT NULL,
@@ -43,7 +45,7 @@ ALTER TABLE public.commerce_webhook_inbox ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "commerce_webhook_inbox read" ON public.commerce_webhook_inbox
   FOR SELECT TO authenticated USING (public.is_business_member(business_id));
 
-CREATE TABLE public.commerce_webhook_payloads (
+CREATE TABLE IF NOT EXISTS public.commerce_webhook_payloads (
   event_id uuid PRIMARY KEY,
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   payload jsonb NOT NULL,
@@ -55,7 +57,7 @@ REVOKE ALL ON public.commerce_webhook_payloads FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.commerce_webhook_payloads TO service_role;
 ALTER TABLE public.commerce_webhook_payloads ENABLE ROW LEVEL SECURITY;
 
-CREATE TABLE public.commerce_sync_jobs (
+CREATE TABLE IF NOT EXISTS public.commerce_sync_jobs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   connection_id uuid NOT NULL,
@@ -85,7 +87,7 @@ ALTER TABLE public.commerce_sync_jobs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "commerce_sync_jobs read" ON public.commerce_sync_jobs
   FOR SELECT TO authenticated USING (public.is_business_member(business_id));
 
-CREATE TABLE public.commerce_sync_job_payloads (
+CREATE TABLE IF NOT EXISTS public.commerce_sync_job_payloads (
   job_id uuid PRIMARY KEY,
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   payload jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -96,7 +98,7 @@ REVOKE ALL ON public.commerce_sync_job_payloads FROM PUBLIC, anon, authenticated
 GRANT ALL ON public.commerce_sync_job_payloads TO service_role;
 ALTER TABLE public.commerce_sync_job_payloads ENABLE ROW LEVEL SECURITY;
 
-CREATE TABLE public.external_orders (
+CREATE TABLE IF NOT EXISTS public.external_orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   connection_id uuid NOT NULL,
@@ -159,7 +161,7 @@ ALTER TABLE public.external_orders ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "external_orders read" ON public.external_orders
   FOR SELECT TO authenticated USING (public.is_business_member(business_id));
 
-CREATE TABLE public.commerce_order_payloads (
+CREATE TABLE IF NOT EXISTS public.commerce_order_payloads (
   external_order_id uuid PRIMARY KEY,
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   raw_snapshot jsonb NOT NULL,
@@ -173,7 +175,7 @@ REVOKE ALL ON public.commerce_order_payloads FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.commerce_order_payloads TO service_role;
 ALTER TABLE public.commerce_order_payloads ENABLE ROW LEVEL SECURITY;
 
-CREATE TABLE public.external_order_lines (
+CREATE TABLE IF NOT EXISTS public.external_order_lines (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   external_order_id uuid NOT NULL,

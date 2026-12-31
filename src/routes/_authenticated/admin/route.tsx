@@ -15,6 +15,8 @@ import {
   Globe2,
   Eye,
   CalendarClock,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 import { BrandIdentity } from "@/components/brand-logo";
 import { NotFoundView } from "@/components/not-found-view";
@@ -49,8 +51,18 @@ const ADMIN_LINKS = [
 function AdminLayout() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const { theme, toggle: toggleTheme } = useTheme();
-  const { isLoading, isError, error, isPlatformAdmin, role, capabilities, refetch } =
-    useAdminSession();
+  const {
+    isLoading,
+    isError,
+    error,
+    isPlatformAdmin,
+    role,
+    capabilities,
+    refetch,
+    hasConfigError,
+    adminConfigIssue,
+    configStatus,
+  } = useAdminSession();
 
   if (isLoading) {
     return (
@@ -86,6 +98,74 @@ function AdminLayout() {
             <Link
               to="/dashboard"
               className="inline-flex h-11 w-full items-center justify-center rounded-[10px] border border-border bg-card px-5 text-sm font-semibold text-foreground transition hover:bg-muted/60"
+            >
+              Go to workspace
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (hasConfigError) {
+    const issueMessage =
+      adminConfigIssue?.message ??
+      configStatus?.message ??
+      "Supabase admin server configuration is missing or invalid. Check Settings > Secrets.";
+    const missingKeys = adminConfigIssue?.missingKeys ?? configStatus?.missingKeys ?? [];
+    const keyKind = adminConfigIssue?.keyKind ?? configStatus?.keyKind ?? "missing";
+    const keyKindLabel =
+      keyKind === "publishable_mistake"
+        ? "Publishable/anon key detected"
+        : keyKind === "opaque_secret"
+          ? "Secret key format (sb_secret_*)"
+          : keyKind === "legacy_jwt"
+            ? "Legacy service_role JWT"
+            : null;
+
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
+        <div className="w-full max-w-md rounded-[14px] border border-border bg-card p-8 text-center shadow-xs">
+          <div className="mx-auto mb-4 grid size-14 place-items-center rounded-[10px] bg-amber-500/12 text-amber-600 dark:text-amber-400">
+            <AlertTriangle className="size-6" />
+          </div>
+          <h1 className="font-display text-xl font-bold text-foreground">
+            Admin access setup needed
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{issueMessage}</p>
+          {missingKeys.length > 0 && (
+            <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+              {missingKeys.map((name) => (
+                <span
+                  key={name}
+                  className="rounded-md border border-border bg-background px-2.5 py-1 font-mono text-xs font-medium text-foreground"
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
+          )}
+          {keyKindLabel && (
+            <p className="mt-3 text-xs text-muted-foreground">Detected key type: {keyKindLabel}</p>
+          )}
+          <div className="mt-6 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+            >
+              <RefreshCw className="size-4" />
+              Retry check
+            </button>
+            <Link
+              to="/admin/login"
+              className="inline-flex h-11 w-full items-center justify-center rounded-[10px] border border-border bg-card px-5 text-sm font-semibold text-foreground transition hover:bg-muted/60"
+            >
+              Back to Admin sign in
+            </Link>
+            <Link
+              to="/dashboard"
+              className="inline-flex h-10 w-full items-center justify-center rounded-[10px] text-xs font-semibold text-muted-foreground transition hover:text-foreground"
             >
               Go to workspace
             </Link>

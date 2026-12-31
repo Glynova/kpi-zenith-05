@@ -1,5 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { readServerEnv } from "@/lib/env";
+import {
+  classifySupabaseServiceRoleKey,
+  readServerSupabaseEnv,
+  type SupabaseServiceRoleKeyKind,
+} from "@/lib/env";
+import { isMissingSchemaTableError } from "@/lib/schema-cache-fallback";
 import {
   auditBackendState,
   BACKUPS_BUCKET,
@@ -18,17 +23,233 @@ import {
   type SyncAuditReport,
 } from "@/lib/supabase-sync";
 
+export type AdminSupabaseProbeStatus =
+  "ok" | "invalid_key" | "unreachable" | "unconfigured" | "not_probed";
+
+export type AdminSupabaseDiagnostic = {
+  configured: boolean;
+  urlConfigured: boolean;
+  publishableKeyConfigured: boolean;
+  serviceRoleKeyConfigured: boolean;
+  missingKeys: string[];
+  keyKind: SupabaseServiceRoleKeyKind;
+  adminProbeStatus: AdminSupabaseProbeStatus;
+  message: string;
+};
+
+const ADMIN_PROBE_CACHE_TTL_MS = 30_000;
+let _probeCache:
+  | {
+      fingerprint: string;
+      expiresAt: number;
+      result: AdminSupabaseDiagnostic;
+    }
+  | undefined;
+
+export function isSupabaseKeyOrAuthError(error: unknown): boolean {
+  const errObj = error as { status?: unknown; code?: unknown; message?: unknown } | null;
+  const status = typeof errObj?.status === "number" ? errObj.status : null;
+  if (status === 401 || status === 403) return true;
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof errObj?.message === "string"
+        ? errObj.message
+        : "";
+  return /invalid api key|invalid jwt|jwt malformed|bad jwt|unauthorized|signature|no suitable key|forbidden|permission denied|service role key/i.test(
+    message,
+  );
+}
+
+function isNetworkError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown } | null)?.message === "string"
+        ? String((error as { message?: unknown }).message)
+        : "";
+  return /fetch failed|network|timeout|timed out|enotfound|econnrefused|econnreset|socket/i.test(
+    message,
+  );
+}
+
+function buildBaseAdminDiagnostic(): {
+  url: string | null;
+  serviceRoleKey: string | null;
+  diagnostic: AdminSupabaseDiagnostic;
+} {
+  const { url, publishableKey, serviceRoleKey } = readServerSupabaseEnv();
+  const keyKind = classifySupabaseServiceRoleKey(serviceRoleKey);
+  const missingKeys: string[] = [];
+  if (!url) missingKeys.push("SUPABASE_URL");
+  if (!publishableKey) missingKeys.push("SUPABASE_PUBLISHABLE_KEY");
+  if (!serviceRoleKey) missingKeys.push("SUPABASE_SERVICE_ROLE_KEY");
+
+  const urlConfigured = Boolean(url);
+  const publishableKeyConfigured = Boolean(publishableKey);
+  const serviceRoleKeyConfigured = Boolean(serviceRoleKey);
+
+  if (missingKeys.length > 0) {
+    return {
+      url,
+      serviceRoleKey,
+      diagnostic: {
+        configured: false,
+        urlConfigured,
+        publishableKeyConfigured,
+        serviceRoleKeyConfigured,
+        missingKeys,
+        keyKind,
+        adminProbeStatus: "unconfigured",
+        message: `Missing required server secret(s): ${missingKeys.join(", ")}. Set them in Settings > Secrets.`,
+      },
+    };
+  }
+
+  if (keyKind === "publishable_mistake") {
+    return {
+      url,
+      serviceRoleKey,
+      diagnostic: {
+        configured: false,
+        urlConfigured,
+        publishableKeyConfigured,
+        serviceRoleKeyConfigured,
+        missingKeys: [],
+        keyKind,
+        adminProbeStatus: "invalid_key",
+        message:
+          "SUPABASE_SERVICE_ROLE_KEY looks like a publishable or anon key. Replace it in Settings > Secrets with the Supabase service role / secret key.",
+      },
+    };
+  }
+
+  return {
+    url,
+    serviceRoleKey,
+    diagnostic: {
+      configured: true,
+      urlConfigured,
+      publishableKeyConfigured,
+      serviceRoleKeyConfigured,
+      missingKeys: [],
+      keyKind,
+      adminProbeStatus: "not_probed",
+      message: "Supabase server configuration is present.",
+    },
+  };
+}
+
+/**
+ * Evaluates server Supabase configuration and optionally verifies the service role key
+ * against the configured Supabase project. Never returns secret values or raw traces.
+ */
+export async function inspectAdminSupabaseHealth(options?: {
+  probe?: boolean;
+  forceRefresh?: boolean;
+}): Promise<AdminSupabaseDiagnostic> {
+  const { url, serviceRoleKey, diagnostic } = buildBaseAdminDiagnostic();
+  if (!diagnostic.configured || !options?.probe) {
+    return diagnostic;
+  }
+
+  const fingerprint = `${url ?? ""}\0${serviceRoleKey ?? ""}`;
+  const now = Date.now();
+  if (
+    !options.forceRefresh &&
+    _probeCache &&
+    _probeCache.fingerprint === fingerprint &&
+    _probeCache.expiresAt > now
+  ) {
+    return _probeCache.result;
+  }
+
+  let result: AdminSupabaseDiagnostic;
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await (supabaseAdmin as any)
+      .from("platform_admins")
+      .select("user_id", { head: true, count: "exact" });
+
+    if (!error) {
+      result = {
+        ...diagnostic,
+        adminProbeStatus: "ok",
+        message: "Supabase admin connection verified.",
+      };
+    } else if (isMissingSchemaTableError(error, "platform_admins")) {
+      result = {
+        ...diagnostic,
+        adminProbeStatus: "ok",
+        message:
+          "Supabase admin key connected, but the platform_admins table is not provisioned yet.",
+      };
+    } else if (isSupabaseKeyOrAuthError(error)) {
+      result = {
+        ...diagnostic,
+        adminProbeStatus: "invalid_key",
+        message:
+          "Supabase rejected the configured SUPABASE_SERVICE_ROLE_KEY. Verify the latest service role / secret key in Settings > Secrets.",
+      };
+    } else if (isNetworkError(error)) {
+      result = {
+        ...diagnostic,
+        adminProbeStatus: "unreachable",
+        message: "Could not reach Supabase from the server. Check SUPABASE_URL and try again.",
+      };
+    } else {
+      result = {
+        ...diagnostic,
+        adminProbeStatus: "unreachable",
+        message:
+          "Could not verify the Supabase admin connection. Confirm your server keys in Settings > Secrets and retry.",
+      };
+    }
+  } catch (err) {
+    if (isSupabaseKeyOrAuthError(err)) {
+      result = {
+        ...diagnostic,
+        adminProbeStatus: "invalid_key",
+        message:
+          "Supabase rejected the configured SUPABASE_SERVICE_ROLE_KEY. Verify the latest service role / secret key in Settings > Secrets.",
+      };
+    } else {
+      result = {
+        ...diagnostic,
+        adminProbeStatus: "unreachable",
+        message: "Could not reach Supabase from the server. Check SUPABASE_URL and try again.",
+      };
+    }
+  }
+
+  _probeCache = {
+    fingerprint,
+    expiresAt: now + ADMIN_PROBE_CACHE_TTL_MS,
+    result,
+  };
+  return result;
+}
+
+export function clearAdminSupabaseHealthCache(): void {
+  _probeCache = undefined;
+}
+
 export function assertSupabaseAdminReady(): SupabaseEnvReport {
   const report = inspectSupabaseEnv(typeof process !== "undefined" ? process.env : {});
-  const serverUrl = readServerEnv("SUPABASE_URL");
-  const serviceRole = readServerEnv("SUPABASE_SERVICE_ROLE_KEY");
-  if (!serverUrl || !serviceRole) {
+  const { url, serviceRoleKey } = readServerSupabaseEnv();
+  const keyKind = classifySupabaseServiceRoleKey(serviceRoleKey);
+  if (!url || !serviceRoleKey) {
     const missing = [
-      ...(!serverUrl ? ["SUPABASE_URL"] : []),
-      ...(!serviceRole ? ["SUPABASE_SERVICE_ROLE_KEY"] : []),
+      ...(!url ? ["SUPABASE_URL"] : []),
+      ...(!serviceRoleKey ? ["SUPABASE_SERVICE_ROLE_KEY"] : []),
     ];
     throw new Error(
-      `Supabase admin connection is not configured (${missing.join(", ")} missing or placeholder). Set real keys in environment secrets before syncing or restoring data.`,
+      `Supabase admin connection is not configured (${missing.join(", ")} missing or placeholder). Set them in Settings > Secrets.`,
+    );
+  }
+  if (keyKind === "publishable_mistake") {
+    throw new Error(
+      "SUPABASE_SERVICE_ROLE_KEY appears to be a publishable or anon key. Replace it in Settings > Secrets with the Supabase service role / secret key.",
     );
   }
   return report;
@@ -296,7 +517,9 @@ export async function runSupabaseSyncAndRestore(options: {
   apply: boolean;
   backupBucket?: string;
   backupFile?: string;
+  skipUsers?: boolean;
 }): Promise<SyncAndRestoreResult> {
+  const skipUsers = Boolean(options.skipUsers);
   const env = assertSupabaseAdminReady();
   const admin = await getAdminClient();
   const backupBucket = options.backupBucket?.trim() || BACKUPS_BUCKET;
@@ -317,7 +540,13 @@ export async function runSupabaseSyncAndRestore(options: {
       ? await loadBackupsFromStorage(admin, backupBucket, backupObjectList, options.backupFile)
       : { filesLoaded: [], manifest: emptyManifest(), warnings: [] };
 
-  let plan = planBackupMerge(snapshotBefore, manifest);
+  if (skipUsers) {
+    warnings.push(
+      "skipUsers enabled: old auth.users, profiles, platform_admin_allowlist entries, and user-linked rows without a matching target account are excluded.",
+    );
+  }
+
+  let plan = planBackupMerge(snapshotBefore, manifest, { skipUsers });
 
   const applied: SyncAndRestoreResult["applied"] = {
     bucketsCreated: [],
@@ -375,8 +604,8 @@ export async function runSupabaseSyncAndRestore(options: {
     applied.bucketsCreated.push(missingBucket);
   }
 
-  // 2. Restore missing Auth users first so live UUIDs exist for FK relationships
-  if (plan.authUsersToCreate.length > 0) {
+  // 2. Restore missing Auth users first so live UUIDs exist for FK relationships (skipped when skipUsers is true)
+  if (!skipUsers && plan.authUsersToCreate.length > 0) {
     for (const userSpec of plan.authUsersToCreate) {
       const { error } = await admin.auth.admin.createUser({
         email: userSpec.email,
@@ -396,16 +625,13 @@ export async function runSupabaseSyncAndRestore(options: {
     }
     // Re-snapshot Auth users so newly generated UUIDs map cleanly into downstream inserts
     const refreshedSnapshot = await collectBackendSnapshot(admin);
-    plan = planBackupMerge(refreshedSnapshot, manifest);
+    plan = planBackupMerge(refreshedSnapshot, manifest, { skipUsers });
   }
 
   // 3. Upsert profiles & insert businesses / memberships / configs in dependency order
-  applied.profilesUpserted = await insertMissingRows(
-    admin,
-    "profiles",
-    plan.profilesToUpsert,
-    "id",
-  );
+  applied.profilesUpserted = skipUsers
+    ? 0
+    : await insertMissingRows(admin, "profiles", plan.profilesToUpsert, "id");
   applied.businessesCreated = await insertMissingRows(
     admin,
     "businesses",

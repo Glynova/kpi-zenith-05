@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   EXPECTED_SUPABASE_PROJECT_ID,
+  classifySupabaseServiceRoleKey,
   extractSupabaseProjectId,
   getSupabaseProjectCheck,
   isConfiguredEnvValue,
@@ -89,5 +90,26 @@ describe("environment configuration helpers", () => {
     expect(wrong.projectId).toBe("wrongproject");
     expect(wrong.matchesExpected).toBe(false);
     expect(wrong.mismatch).toBe(true);
+  });
+
+  it("classifies service role key formats without exposing raw key values", () => {
+    const makeJwt = (payload: Record<string, unknown>) => {
+      const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString(
+        "base64url",
+      );
+      const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+      return `${header}.${body}.sig`;
+    };
+
+    expect(classifySupabaseServiceRoleKey(undefined)).toBe("missing");
+    expect(classifySupabaseServiceRoleKey("")).toBe("missing");
+    expect(classifySupabaseServiceRoleKey("sb_secret_placeholder")).toBe("missing");
+    expect(classifySupabaseServiceRoleKey("sb_secret_test_only_123")).toBe("opaque_secret");
+    expect(classifySupabaseServiceRoleKey("sb_publishable_test_only_123")).toBe(
+      "publishable_mistake",
+    );
+    expect(classifySupabaseServiceRoleKey(makeJwt({ role: "service_role" }))).toBe("legacy_jwt");
+    expect(classifySupabaseServiceRoleKey(makeJwt({ role: "anon" }))).toBe("publishable_mistake");
+    expect(classifySupabaseServiceRoleKey("custom-token-format")).toBe("unknown");
   });
 });

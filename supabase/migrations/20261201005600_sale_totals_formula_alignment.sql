@@ -1,3 +1,6 @@
+-- Ordered copy of drizzle/migrations/0056_sale_totals_formula_alignment.sql
+-- Part of reconstructed Daraven migration suite for pjbnnblwmwnijfhgqyeq
+
 CREATE OR REPLACE FUNCTION public.calculate_sale_header_totals(
   _item_subtotal numeric,
   _item_discount numeric,

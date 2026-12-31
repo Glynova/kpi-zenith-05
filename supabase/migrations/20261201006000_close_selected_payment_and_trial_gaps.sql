@@ -1,3 +1,6 @@
+-- Ordered copy of drizzle/migrations/0060_close_selected_payment_and_trial_gaps.sql
+-- Part of reconstructed Daraven migration suite for pjbnnblwmwnijfhgqyeq
+
 CREATE OR REPLACE FUNCTION public.guard_pos_qr_payment()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $function$
 DECLARE

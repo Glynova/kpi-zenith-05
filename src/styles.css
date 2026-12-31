@@ -1,7 +1,8 @@
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
   --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
@@ -39,10 +40,14 @@
   --color-pill-active: hsl(var(--pill-active));
   --color-pill-active-foreground: hsl(var(--pill-active-foreground));
 
-  --color-chart-1: hsl(var(--chart-1));
-  --color-chart-2: hsl(var(--chart-2));
-  --color-sidebar-accent: hsl(var(--sidebar-accent));
-  --color-sidebar-border: hsl(var(--sidebar-border));
+  --color-sidebar: hsl(var(--card));
+  --color-sidebar-foreground: hsl(var(--foreground));
+  --color-sidebar-primary: hsl(var(--primary));
+  --color-sidebar-primary-foreground: hsl(var(--primary-foreground));
+  --color-sidebar-accent: hsl(var(--accent));
+  --color-sidebar-accent-foreground: hsl(var(--accent-foreground));
+  --color-sidebar-border: hsl(var(--border));
+  --color-sidebar-ring: hsl(var(--ring));
 
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -54,13 +59,6 @@
 
 :root,
 .light {
-  --radius: 12px;
-  --text-fluid-hero: clamp(1.625rem, 1.32rem + 1.5vw, 2.35rem);
-  --text-fluid-title: clamp(1.25rem, 1.08rem + 0.9vw, 1.75rem);
-  --text-fluid-section: clamp(1rem, 0.94rem + 0.35vw, 1.1875rem);
-  --text-fluid-body: clamp(0.875rem, 0.84rem + 0.16vw, 0.96875rem);
-  --text-fluid-caption: clamp(0.75rem, 0.72rem + 0.14vw, 0.8125rem);
-
   --background: 210 40% 98%;
   --foreground: 222 47% 11%;
   --card: 0 0% 100%;
@@ -91,18 +89,21 @@
   --ring: 221 83% 53%;
   --pill-active: 222 47% 11%;
   --pill-active-foreground: 0 0% 100%;
+  --radius: 12px;
 
-  --chart-1: 221 83% 53%;
-  --chart-2: 142 76% 36%;
-  --sidebar-accent: 210 40% 96%;
-  --sidebar-border: 214 32% 91%;
+  --text-fluid-hero: clamp(1.625rem, 1.32rem + 1.5vw, 2.35rem);
+  --text-fluid-title: clamp(1.25rem, 1.08rem + 0.9vw, 1.75rem);
+  --text-fluid-section: clamp(1rem, 0.94rem + 0.35vw, 1.1875rem);
+  --text-fluid-body: clamp(0.875rem, 0.84rem + 0.16vw, 0.96875rem);
+  --text-fluid-caption: clamp(0.75rem, 0.72rem + 0.14vw, 0.8125rem);
 
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-card-hover: 0 8px 20px -6px rgba(15, 23, 42, 0.08);
   --shadow-fab: 0 10px 24px -6px rgba(37, 99, 235, 0.36);
   --shadow-navy: 0 10px 24px -8px rgba(15, 23, 42, 0.22);
 
-  color-scheme: light;
+  --color-bg: hsl(var(--background));
+  --color-border: hsl(var(--border));
 }
 
 .dark {
@@ -137,17 +138,13 @@
   --pill-active: 217 91% 60%;
   --pill-active-foreground: 0 0% 100%;
 
-  --chart-1: 217 91% 60%;
-  --chart-2: 142 69% 58%;
-  --sidebar-accent: 217 33% 17%;
-  --sidebar-border: 217 33% 21%;
-
   --shadow-card: 0 1px 2px rgba(2, 6, 23, 0.35);
   --shadow-card-hover: 0 10px 24px -6px rgba(2, 6, 23, 0.55);
   --shadow-fab: 0 10px 26px -6px rgba(59, 130, 246, 0.42);
   --shadow-navy: 0 12px 28px -8px rgba(2, 6, 23, 0.6);
 
-  color-scheme: dark;
+  --color-bg: hsl(var(--background));
+  --color-border: hsl(var(--border));
 }
 
 html.text-scale-normal {
@@ -205,6 +202,7 @@ html.text-scale-xl {
   font-variant-numeric: tabular-nums;
 }
 
+/* Fluid typography utilities */
 .shop-hero-fluid {
   font-size: var(--text-fluid-hero);
   line-height: 1.12;
@@ -230,34 +228,34 @@ html.text-scale-xl {
   line-height: 1.4;
 }
 
+/* Workspace layout & card primitives */
 .shop-page-gutter {
   padding-inline: clamp(1.25rem, 3.8vw, 3rem);
   padding-block: clamp(1.5rem, 3vw, 2.25rem);
 }
 
 .shop-card {
-  background-color: hsl(var(--card));
-  color: hsl(var(--card-foreground));
+  border-radius: var(--radius-xl);
   border: 1px solid hsl(var(--border));
-  border-radius: 12px;
+  background-color: hsl(var(--card));
   box-shadow: var(--shadow-card);
 }
 
 .shop-card-interactive {
-  background-color: hsl(var(--card));
-  color: hsl(var(--card-foreground));
+  border-radius: var(--radius-xl);
   border: 1px solid hsl(var(--border));
-  border-radius: 12px;
+  background-color: hsl(var(--card));
   box-shadow: var(--shadow-card);
   transition:
     transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 160ms ease;
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .shop-card-interactive:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-card-hover);
+  border-color: hsl(var(--primary) / 0.35);
 }
 
 .shop-card-interactive:active {
@@ -266,17 +264,17 @@ html.text-scale-xl {
 }
 
 .shop-navy-card {
-  background-color: hsl(var(--navy));
-  color: #ffffff;
-  border-radius: 14px;
+  border-radius: var(--radius-2xl);
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #1d4ed8 140%);
+  color: #f8fafc;
   box-shadow: var(--shadow-navy);
 }
 
 .shop-navy-metallic-card {
-  background: linear-gradient(145deg, #0f172a 0%, #172554 55%, #0f172a 100%);
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
+  border-radius: var(--radius-2xl);
+  background: linear-gradient(135deg, #0b1120 0%, #162238 50%, #1e3a8a 120%);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  color: #f8fafc;
   box-shadow: var(--shadow-navy);
 }
 
@@ -288,97 +286,77 @@ html.text-scale-xl {
   .shop-card-interactive,
   .shop-card-interactive:hover,
   .shop-card-interactive:active {
-    transition: none;
     transform: none;
+    transition: none;
   }
 }
 
-/* Public & Landing scoped typography and palette */
+/* Public & landing route scoped typography and theme */
 .public-jakarta {
-  font-family: "Plus Jakarta Sans", "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
 .public-jakarta h1,
 .public-jakarta h2,
 .public-jakarta h3,
 .public-jakarta h4 {
-  font-family: "Plus Jakarta Sans", "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
 .daraven-landing {
-  --dl-bg: #f8f8ff;
-  --dl-bg-alt: #f0f4ff;
-  --dl-surface: #ffffff;
-  --dl-header-bg: rgba(248, 248, 255, 0.86);
   --dl-blue: #0a6cff;
   --dl-sky: #12a8ff;
   --dl-sky-bright: #38bdf8;
+  --dl-bg: #f8f8ff;
+  --dl-bg-alt: #f0f4ff;
+  --dl-surface: #ffffff;
   --dl-text: #0f172a;
   --dl-mute: #475569;
   --dl-line: rgba(15, 23, 42, 0.1);
   --dl-line-strong: rgba(15, 23, 42, 0.18);
+  --dl-header-bg: rgba(248, 248, 255, 0.86);
+  --dl-hero-bg: radial-gradient(circle at 20% 0%, rgba(10, 108, 255, 0.12), transparent 55%),
+    radial-gradient(circle at 80% 10%, rgba(18, 168, 255, 0.1), transparent 50%), #f8f8ff;
+  --dl-end-bg: linear-gradient(135deg, #030a2a 0%, #0b2358 100%);
+  --dl-panel-shadow: 0 24px 60px -20px rgba(3, 10, 42, 0.16);
   --dl-track: rgba(15, 23, 42, 0.08);
-  --dl-panel-shadow: 0 24px 60px -24px rgba(15, 23, 42, 0.16);
   background-color: var(--dl-bg);
   color: var(--dl-text);
 }
 
 .dark .daraven-landing {
   --dl-bg: #030a2a;
-  --dl-bg-alt: #071240;
-  --dl-surface: #0a1747;
-  --dl-header-bg: rgba(3, 10, 42, 0.84);
-  --dl-blue: #0a6cff;
-  --dl-sky: #12a8ff;
-  --dl-sky-bright: #38bdf8;
+  --dl-bg-alt: #06123b;
+  --dl-surface: #0a1847;
   --dl-text: #f8fafc;
-  --dl-mute: #9db0d8;
-  --dl-line: #14307a;
-  --dl-line-strong: #1e429f;
-  --dl-track: rgba(255, 255, 255, 0.12);
-  --dl-panel-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.72);
-}
-
-.dl-hero-bg {
-  background:
-    radial-gradient(ellipse 70% 55% at 50% -5%, rgba(10, 108, 255, 0.12), transparent 65%),
-    var(--dl-bg);
-}
-
-.dark .dl-hero-bg {
-  background:
-    radial-gradient(ellipse 70% 55% at 50% -5%, rgba(18, 168, 255, 0.22), transparent 65%),
-    var(--dl-bg);
-}
-
-.dl-end-bg {
-  background: linear-gradient(180deg, var(--dl-bg) 0%, var(--dl-bg-alt) 100%);
+  --dl-mute: #94a3b8;
+  --dl-line: rgba(148, 163, 184, 0.16);
+  --dl-line-strong: rgba(148, 163, 184, 0.28);
+  --dl-header-bg: rgba(3, 10, 42, 0.86);
+  --dl-hero-bg: radial-gradient(circle at 20% 0%, rgba(10, 108, 255, 0.28), transparent 55%),
+    radial-gradient(circle at 80% 10%, rgba(18, 168, 255, 0.18), transparent 50%), #030a2a;
+  --dl-end-bg: linear-gradient(135deg, #051136 0%, #0a2564 100%);
+  --dl-panel-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.55);
+  --dl-track: rgba(148, 163, 184, 0.14);
 }
 
 .dl-btn-pri {
-  background: linear-gradient(135deg, var(--dl-sky), var(--dl-blue));
+  background: linear-gradient(135deg, var(--dl-blue) 0%, var(--dl-sky) 100%);
   color: #ffffff;
-  box-shadow: 0 10px 30px -10px rgba(10, 108, 255, 0.65);
+  box-shadow: 0 10px 24px -8px rgba(10, 108, 255, 0.45);
+  transition: transform 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+}
+
+.dl-btn-pri:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px -8px rgba(10, 108, 255, 0.55);
 }
 
 .dl-live-dot {
-  animation: dl-pulse 2s ease-in-out infinite;
-}
-
-@keyframes dl-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.9);
-  }
-}
-
-.dl-feed-item {
-  transition:
-    opacity 220ms ease,
-    transform 220ms ease;
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background-color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
 }

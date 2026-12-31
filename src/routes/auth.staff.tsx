@@ -1,65 +1,61 @@
 import { useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { KeyRound } from "lucide-react";
 import { toast } from "sonner";
 
 import { BackHeader, GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
-import { isSupabaseConfigured } from "@/lib/shop-store";
-import { type StaffWorkspaceOption } from "@/lib/staff-auth";
+import type { StaffWorkspaceOption } from "@/lib/staff-auth";
 import { staffPinSignIn } from "@/lib/staff-auth.functions";
-import { signInLocalPreviewUser } from "@/lib/tax/local-fallback";
 
 export const Route = createFileRoute("/auth/staff")({
-  component: StaffLoginPage,
+  component: StaffPinSignInPage,
 });
 
-function StaffLoginPage() {
+function StaffPinSignInPage() {
   const navigate = useNavigate();
-  const configured = isSupabaseConfigured();
-
   const [email, setEmail] = useState("");
   const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
-  const [workspaces, setWorkspaces] = useState<StaffWorkspaceOption[]>([]);
+  const [workspaces, setWorkspaces] = useState<StaffWorkspaceOption[] | null>(null);
 
-  async function submit(e: React.FormEvent, businessId?: string) {
-    e.preventDefault();
-    const cleanEmail = email.trim().toLowerCase();
+  async function submitSignIn(businessId?: string) {
+    const cleanEmail = email.trim();
     const cleanPin = pin.trim();
-    if (!cleanEmail || cleanPin.length < 4) {
+    if (!cleanEmail || cleanPin.length < 4 || cleanPin.length > 6) {
       toast.error("Enter your work email and 4 to 6 digit PIN.");
-      return;
-    }
-
-    if (!configured) {
-      signInLocalPreviewUser({ email: cleanEmail, role: "cashier", forceCompleted: true });
-      toast.success("Signed in to preview cashier mode.");
-      await navigate({ to: "/cashier-home", replace: true });
       return;
     }
 
     setLoading(true);
     try {
       const result = await staffPinSignIn({
-        data: { email: cleanEmail, pin: cleanPin, ...(businessId ? { businessId } : {}) },
+        data: {
+          email: cleanEmail,
+          pin: cleanPin,
+          ...(businessId ? { businessId } : {}),
+        },
       });
+
       if (result.status === "error") {
         toast.error(result.message);
         return;
       }
+
       if (result.status === "choose_workspace") {
         setWorkspaces(result.workspaces);
         return;
       }
+
       if (result.session) {
         await supabase.auth.setSession({
           access_token: result.session.access_token,
           refresh_token: result.session.refresh_token,
         });
       }
-      toast.success(`Welcome back, ${result.fullName}`);
-      await navigate({ to: result.redirectTo as never, replace: true });
+
+      toast.success(`Welcome, ${result.fullName}`);
+      void navigate({ to: result.redirectTo as never, replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not sign in with PIN.");
     } finally {
@@ -71,58 +67,76 @@ function StaffLoginPage() {
     <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[440px] space-y-4">
         <BackHeader
-          title="Staff sign in"
-          subtitle="Use your work email and PIN to open your shift."
+          title="Staff PIN sign in"
+          subtitle="Enter your work email and terminal PIN."
           backTo="/auth"
         />
 
-        {workspaces.length > 0 ? (
+        {workspaces ? (
           <GroupCard className="space-y-3 p-5 sm:p-6">
             <h2 className="font-display text-base font-bold text-foreground">Choose workspace</h2>
-            {workspaces.map((ws) => (
-              <button
-                key={ws.businessId}
-                type="button"
-                disabled={loading}
-                onClick={(e) => void submit(e, ws.businessId)}
-                className="flex w-full items-center justify-between rounded-xl border border-border bg-card px-4 py-3 text-left text-sm font-semibold text-foreground transition hover:bg-muted/60"
-              >
-                <span>{ws.businessName}</span>
-                <span className="text-xs font-medium text-muted-foreground">{ws.staffRole}</span>
-              </button>
-            ))}
+            <div className="space-y-2">
+              {workspaces.map((ws) => (
+                <button
+                  key={`${ws.businessId}:${ws.employeeId}`}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void submitSignIn(ws.businessId)}
+                  className="shop-card-interactive flex w-full items-center justify-between p-3.5 text-left"
+                >
+                  <div>
+                    <div className="text-sm font-semibold text-foreground">{ws.businessName}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {ws.fullName} · {ws.position || ws.staffRole}
+                    </div>
+                  </div>
+                  <span className="text-xs font-semibold text-primary">Enter</span>
+                </button>
+              ))}
+            </div>
           </GroupCard>
         ) : (
-          <form onSubmit={(e) => void submit(e)} className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitSignIn();
+            }}
+            className="space-y-4"
+          >
             <GroupCard className="space-y-4 p-5 sm:p-6">
-              <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-secondary text-secondary-foreground">
+              <div className="mx-auto grid size-14 place-items-center rounded-[12px] bg-secondary text-secondary-foreground">
                 <KeyRound className="size-6" />
               </div>
               <input
                 type="email"
-                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Work email"
+                autoComplete="email"
                 disabled={loading}
-                className="h-12 w-full rounded-xl border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
+                className="h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-base text-foreground sm:text-sm"
               />
               <input
                 type="password"
-                required
                 inputMode="numeric"
                 maxLength={6}
-                minLength={4}
                 value={pin}
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="4 to 6 digit PIN"
+                placeholder="4–6 digit PIN"
+                autoComplete="one-time-code"
                 disabled={loading}
-                className="h-12 w-full rounded-xl border border-border bg-input-bg px-4 text-center text-base tracking-[0.4em] text-foreground tabular-nums sm:text-sm"
+                className="tabular-nums h-12 w-full rounded-[10px] border border-border bg-input-bg px-4 text-center text-lg font-semibold tracking-[0.35em] text-foreground"
               />
             </GroupCard>
             <PrimaryButton type="submit" disabled={loading}>
-              {loading ? "Signing in..." : "Clock in / Open POS"}
+              {loading ? "Verifying PIN..." : "Sign in"}
             </PrimaryButton>
+            <div className="text-center text-xs text-muted-foreground">
+              Owner or manager?{" "}
+              <Link to="/auth" className="font-semibold text-primary hover:underline">
+                Use email sign in
+              </Link>
+            </div>
           </form>
         )}
       </div>

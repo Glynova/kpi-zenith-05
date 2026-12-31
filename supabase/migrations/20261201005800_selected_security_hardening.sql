@@ -1,8 +1,11 @@
+-- Ordered copy of drizzle/migrations/0058_selected_security_hardening.sql
+-- Part of reconstructed Daraven migration suite for pjbnnblwmwnijfhgqyeq
+
 -- Security hardening for the explicitly selected scan findings.
 
 -- POS QR intents are created and updated only by the server; a sale may use a
 -- verified intent once, and only for the exact saved sale total.
-CREATE TABLE public.pos_qrph_payments (
+CREATE TABLE IF NOT EXISTS public.pos_qrph_payments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   payment_intent_id text NOT NULL UNIQUE,

@@ -1,7 +1,8 @@
 -- ============================================================================
--- Direct Google OAuth Gmail Connection Storage (Per-User PO Draft Tokens)
--- Replaces legacy Lovable Connector Gateway storage.
--- Service-role only writes; users may read/delete only their own metadata.
+-- Direct Google OAuth Gmail connection storage (service-role only)
+-- ============================================================================
+-- Stores per-user OAuth tokens for optional PO "Draft in Gmail" actions.
+-- No old user tokens are migrated. Strictly locked to service_role.
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS public.user_gmail_connections (
@@ -11,21 +12,24 @@ CREATE TABLE IF NOT EXISTS public.user_gmail_connections (
   provider_refresh_token text,
   token_expires_at timestamptz,
   scope text,
-  broker_source text NOT NULL DEFAULT 'google_oauth',
-  connected_at timestamptz NOT NULL DEFAULT now(),
+  broker_source text,
+  created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 ALTER TABLE public.user_gmail_connections ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON TABLE public.user_gmail_connections FROM anon;
-REVOKE ALL ON TABLE public.user_gmail_connections FROM authenticated;
-GRANT ALL ON TABLE public.user_gmail_connections TO service_role;
+REVOKE ALL ON public.user_gmail_connections FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.user_gmail_connections TO service_role;
 
-DROP POLICY IF EXISTS "service_role_manage_gmail_connections" ON public.user_gmail_connections;
-CREATE POLICY "service_role_manage_gmail_connections"
-  ON public.user_gmail_connections
-  FOR ALL
-  TO service_role
-  USING (true)
-  WITH CHECK (true);
+DO $$
+BEGIN
+  IF to_regprocedure('public.set_updated_at()') IS NOT NULL THEN
+    DROP TRIGGER IF EXISTS user_gmail_connections_updated_at ON public.user_gmail_connections;
+    CREATE TRIGGER user_gmail_connections_updated_at
+      BEFORE UPDATE ON public.user_gmail_connections
+      FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+  END IF;
+END $$;
+
+NOTIFY pgrst, 'reload schema';

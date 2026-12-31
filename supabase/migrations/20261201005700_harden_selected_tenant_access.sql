@@ -1,3 +1,6 @@
+-- Ordered copy of drizzle/migrations/0057_harden_selected_tenant_access.sql
+-- Part of reconstructed Daraven migration suite for pjbnnblwmwnijfhgqyeq
+
 CREATE OR REPLACE FUNCTION public.business_today(_business_id uuid)
 RETURNS date
 LANGUAGE sql

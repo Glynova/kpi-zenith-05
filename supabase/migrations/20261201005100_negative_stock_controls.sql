@@ -1,3 +1,6 @@
+-- Ordered copy of drizzle/migrations/0051_negative_stock_controls.sql
+-- Part of reconstructed Daraven migration suite for pjbnnblwmwnijfhgqyeq
+
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 ALTER TABLE public.business_settings

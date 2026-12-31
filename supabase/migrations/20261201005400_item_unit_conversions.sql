@@ -1,3 +1,6 @@
+-- Ordered copy of drizzle/migrations/0054_item_unit_conversions.sql
+-- Part of reconstructed Daraven migration suite for pjbnnblwmwnijfhgqyeq
+
 ALTER TABLE public.unit_conversions
   ADD COLUMN IF NOT EXISTS variant_id uuid
     REFERENCES public.product_variants(id) ON DELETE CASCADE;

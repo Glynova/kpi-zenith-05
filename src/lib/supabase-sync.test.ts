@@ -304,4 +304,85 @@ describe("supabase-sync", () => {
     expect(plan.conflicts.some((c) => c.includes("old-u2") && c.includes("allowlist"))).toBe(true);
     expect(plan.conflicts.some((c) => c.includes('live="Live Shop Name"'))).toBe(true);
   });
+
+  it("strictly excludes old auth users, profiles, allowlist, and unresolved user-FK rows when skipUsers is true", () => {
+    const live = emptySnapshot();
+    live.authUsers = [{ id: "new-u1", email: "newowner@shop.ph" }];
+    live.businesses = [
+      {
+        id: "live-b1",
+        name: "Live Shop",
+        slug: "kape-co",
+        created_by: "new-u1",
+        country: "PH",
+      },
+    ];
+    live.productImageObjects = ["live-b1/logo-store.png"];
+    live.businessSettings = [{ business_id: "live-b1" }];
+    live.businessCompliance = [{ business_id: "live-b1" }];
+    live.businessOnboarding = [{ business_id: "live-b1" }];
+    live.warehouses = [{ id: "w1", business_id: "live-b1", is_active: true }];
+    live.subscriptions = [{ id: "s1", business_id: "live-b1", plan_id: "plan-pro" }];
+
+    const backup = parseBackupManifest(
+      JSON.stringify({
+        auth_users: [
+          { id: "old-u1", email: "legacy@old.ph" },
+          { id: "old-u2", email: "newowner@shop.ph" },
+        ],
+        profiles: [
+          { id: "old-u1", email: "legacy@old.ph", full_name: "Legacy User" },
+          { id: "old-u2", email: "newowner@shop.ph", full_name: "Old Name" },
+        ],
+        businesses: [
+          { id: "old-b1", name: "Live Shop", slug: "kape-co", created_by: "old-u1" },
+          { id: "old-b2", name: "Orphan Old Biz", slug: "old-biz", created_by: "old-u1" },
+        ],
+        user_businesses: [
+          { user_id: "old-u1", business_id: "old-b1", role: "owner", status: "active" },
+        ],
+        platform_admin_allowlist: [{ email: "legacy@old.ph", note: "Old admin" }],
+        platform_admins: [{ user_id: "old-u1", role: "superadmin", status: "active" }],
+        products: [
+          {
+            id: "p-1",
+            business_id: "old-b1",
+            name: "Espresso",
+            image_url: "live-b1/espresso.jpg",
+          },
+        ],
+        expenses: [
+          {
+            id: "e-1",
+            business_id: "old-b1",
+            amount: 250,
+            created_by: "old-u1",
+          },
+        ],
+      }),
+      "legacy-backup.json",
+    );
+
+    const plan = planBackupMerge(live, backup, { skipUsers: true });
+
+    // Zero old users, profiles, allowlist, platform admins, or owner memberships queued
+    expect(plan.authUsersToCreate).toEqual([]);
+    expect(plan.profilesToUpsert).toEqual([]);
+    expect(plan.allowlistToInsert).toEqual([]);
+    expect(plan.platformAdminsToInsert).toEqual([]);
+    expect(plan.membershipsToInsert).toEqual([]);
+    expect(plan.businessesToInsert).toEqual([]);
+    // Never remaps old user by matching email to new user
+    expect(plan.userIdMap["old-u2"]).toBeUndefined();
+
+    // Preserves non-user catalog rows and storage-discovered business logo
+    expect(plan.productsToInsert).toEqual([
+      { id: "p-1", business_id: "live-b1", name: "Espresso", image_url: "live-b1/espresso.jpg" },
+    ]);
+    expect(plan.expensesToInsert).toEqual([
+      { id: "e-1", business_id: "live-b1", amount: 250, created_by: null },
+    ]);
+    expect(plan.businessesToPatch).toEqual([{ id: "live-b1", logo_url: "live-b1/logo-store.png" }]);
+    expect(plan.conflicts.some((c) => c.includes("skipUsers"))).toBe(true);
+  });
 });

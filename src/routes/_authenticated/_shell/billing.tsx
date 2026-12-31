@@ -140,7 +140,8 @@ export function PlanAndBillingPage({
     }
   }, [sub.hasActiveAccess, sub.isTrialing, sub.plan?.slug]);
 
-  // Open the PayPal dialog automatically when returning from PayPal approval redirect.
+  // Open the PayPal dialog automatically when returning from PayPal approval redirect,
+  // and prefill any ?promo= query param shared in a promo link.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -148,6 +149,14 @@ export function PlanAndBillingPage({
     const token = params.get("token");
     const cancelParam = params.get("paypal_cancel");
     const returnedPlan = params.get("plan");
+    const promoParam = params.get("promo")?.trim().toUpperCase();
+
+    if (promoParam) {
+      setPromoInput(promoParam);
+      if (paymentMethod === "manual_gcash") {
+        setPaymentMethod(DEFAULT_CHECKOUT_PAYMENT_METHOD);
+      }
+    }
 
     if (successParam === "true" && token) {
       if (isAllAccessSlug(returnedPlan)) {
@@ -159,6 +168,8 @@ export function PlanAndBillingPage({
       toast.info("PayPal checkout was cancelled.");
       window.history.replaceState({}, "", window.location.pathname);
     }
+    // Run once on mount for URL redirect/prefill params.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const historyQuery = useQuery({
@@ -232,8 +243,15 @@ export function PlanAndBillingPage({
           setPromoError(res.reason || "Promo does not apply to this term.");
         }
       })
-      .catch(() => {
-        if (!cancelled) setAppliedPromo(null);
+      .catch((err) => {
+        if (!cancelled) {
+          setAppliedPromo(null);
+          setPromoError(
+            err instanceof Error && err.message
+              ? err.message
+              : "Could not re-check promo code for this term. Please apply it again.",
+          );
+        }
       });
     return () => {
       cancelled = true;
@@ -241,6 +259,12 @@ export function PlanAndBillingPage({
     // Re-evaluate only when selectedTerm or businessId changes for an already-applied code.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTerm, state.businessId]);
+
+  const isFreePromo = Boolean(
+    appliedPromo &&
+    (appliedPromo.finalAmount <= 0 ||
+      (appliedPromo.usdFinalAmount <= 0 && appliedPromo.minimumApplied)),
+  );
 
   useEffect(() => {
     if (!externalPromoRequest) return;
@@ -903,7 +927,7 @@ export function PlanAndBillingPage({
                   <div className="space-y-0.5 text-xs tabular-nums">
                     <span className="block font-semibold text-emerald-700 dark:text-emerald-400">
                       Code {appliedPromo.code} applied —{" "}
-                      {appliedPromo.finalAmount <= 0 || appliedPromo.usdFinalAmount <= 0
+                      {isFreePromo
                         ? "100% off (Free — no payment required)"
                         : `${
                             paymentMethod === "paypal"
@@ -911,8 +935,7 @@ export function PlanAndBillingPage({
                               : formatPHP(appliedPromo.discountAmount)
                           } off`}
                     </span>
-                    {appliedPromo.finalAmount > 0 &&
-                      appliedPromo.usdFinalAmount > 0 &&
+                    {!isFreePromo &&
                       (paymentMethod === "paypal"
                         ? appliedPromo.usdMinimumApplied && (
                             <span className="block text-muted-foreground">
@@ -935,9 +958,7 @@ export function PlanAndBillingPage({
 
             <div className="space-y-3">
               {hasBusiness ? (
-                !isManualGcashSelected &&
-                appliedPromo &&
-                (appliedPromo.finalAmount <= 0 || appliedPromo.usdFinalAmount <= 0) ? (
+                !isManualGcashSelected && isFreePromo ? (
                   <PrimaryButton
                     disabled={submitting || isPaidCurrentTerm}
                     onClick={handleFreePromoActivation}

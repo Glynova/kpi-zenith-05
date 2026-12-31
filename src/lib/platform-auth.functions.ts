@@ -7,7 +7,12 @@
  * function re-verifies membership before touching privileged data.
  */
 import { createServerFn } from "@tanstack/react-start";
-import { readServerEnv } from "@/lib/env";
+import {
+  classifySupabaseServiceRoleKey,
+  readServerEnv,
+  readServerSupabaseEnv,
+  type SupabaseServiceRoleKeyKind,
+} from "@/lib/env";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -15,6 +20,13 @@ import {
   isMissingSchemaTableError,
   MISSING_ADMIN_TABLE_WARNING,
 } from "@/lib/schema-cache-fallback";
+
+export type AdminConfigIssue = {
+  status: "unconfigured" | "invalid_key" | "unreachable";
+  missingKeys: string[];
+  keyKind: SupabaseServiceRoleKeyKind;
+  message: string;
+};
 
 const AUDIT_ACTIONS = [
   "admin_login_success",
@@ -55,8 +67,24 @@ export function buildUnprivilegedAdminSession(userId: string) {
     userId,
     needsBootstrap: false,
     adminConfigured: false,
+    adminConfigIssue: null as AdminConfigIssue | null,
   };
 }
+
+/**
+ * Non-secret diagnostic check for the Admin Portal Supabase configuration.
+ * Never returns secret values, raw keys, or stack traces.
+ */
+export const getAdminAuthConfigStatus = createServerFn({ method: "GET" }).handler(async () => {
+  const { inspectAdminSupabaseHealth } = await import("@/lib/supabase-recovery.server");
+  return inspectAdminSupabaseHealth({ probe: true });
+});
+
+/** Forces a fresh server-side probe of the Supabase service role configuration. */
+export const recheckAdminAuthConfigStatus = createServerFn({ method: "POST" }).handler(async () => {
+  const { inspectAdminSupabaseHealth } = await import("@/lib/supabase-recovery.server");
+  return inspectAdminSupabaseHealth({ probe: true, forceRefresh: true });
+});
 
 /** Who am I, from the platform-admin perspective? Server-authoritative. */
 export const getPlatformAdminSession = createServerFn({ method: "GET" })
@@ -79,28 +107,69 @@ export const getPlatformAdminSession = createServerFn({ method: "GET" })
       return buildUnprivilegedAdminSession(context.userId as string);
     }
 
-    const hasAdminCreds = Boolean(
-      readServerEnv("SUPABASE_URL") && readServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
-    );
+    const { url, publishableKey, serviceRoleKey } = readServerSupabaseEnv();
+    const keyKind = classifySupabaseServiceRoleKey(serviceRoleKey);
+    const missingKeys = [
+      ...(!url ? ["SUPABASE_URL"] : []),
+      ...(!publishableKey ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
+      ...(!serviceRoleKey ? ["SUPABASE_SERVICE_ROLE_KEY"] : []),
+    ];
+    let adminConfigured = missingKeys.length === 0 && keyKind !== "publishable_mistake";
+    let adminConfigIssue: AdminConfigIssue | null = null;
+
+    if (missingKeys.length > 0) {
+      adminConfigIssue = {
+        status: "unconfigured",
+        missingKeys,
+        keyKind,
+        message: `Missing required server secret(s): ${missingKeys.join(", ")}. Set them in Settings > Secrets.`,
+      };
+    } else if (keyKind === "publishable_mistake") {
+      adminConfigIssue = {
+        status: "invalid_key",
+        missingKeys: [],
+        keyKind,
+        message:
+          "SUPABASE_SERVICE_ROLE_KEY looks like a publishable or anon key. Replace it in Settings > Secrets with the Supabase service role / secret key.",
+      };
+    }
+
     let activeAdminCount: number | null = null;
     let resolvedRole: import("@/lib/admin-roles").PlatformAdminRole | null = null;
     let capabilities: import("@/lib/admin-roles").AdminCapabilities | null = null;
 
-    if (hasAdminCreds) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { count } = await (supabaseAdmin as any)
-        .from("platform_admins")
-        .select("user_id", { count: "exact", head: true })
-        .eq("status", "active");
-      activeAdminCount = count ?? 0;
+    if (adminConfigured) {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { count, error: countError } = await (supabaseAdmin as any)
+          .from("platform_admins")
+          .select("user_id", { count: "exact", head: true })
+          .eq("status", "active");
+        if (countError) throw countError;
+        activeAdminCount = count ?? 0;
 
-      const { resolvePlatformAdminAccess } = await import("@/lib/admin-team.server");
-      const resolved = await resolvePlatformAdminAccess(supabaseAdmin as any, context.userId);
-      if (resolved) {
-        resolvedRole = resolved.role;
-        capabilities = resolved.capabilities;
+        const { resolvePlatformAdminAccess } = await import("@/lib/admin-team.server");
+        const resolved = await resolvePlatformAdminAccess(supabaseAdmin as any, context.userId);
+        if (resolved) {
+          resolvedRole = resolved.role;
+          capabilities = resolved.capabilities;
+        }
+      } catch (err) {
+        const { isSupabaseKeyOrAuthError } = await import("@/lib/supabase-recovery.server");
+        const isKeyErr = isSupabaseKeyOrAuthError(err);
+        adminConfigured = false;
+        adminConfigIssue = {
+          status: isKeyErr ? "invalid_key" : "unreachable",
+          missingKeys: [],
+          keyKind,
+          message: isKeyErr
+            ? "Supabase rejected the configured SUPABASE_SERVICE_ROLE_KEY. Verify the latest service role / secret key in Settings > Secrets."
+            : "Could not reach Supabase with the server admin key. Check SUPABASE_URL and retry.",
+        };
       }
-    } else {
+    }
+
+    if (!resolvedRole || !capabilities) {
       const { getAdminCapabilities, normalizePlatformAdminRole } =
         await import("@/lib/admin-roles");
       resolvedRole = normalizePlatformAdminRole(data.role, { hasAnySuperadmin: false });
@@ -114,8 +183,9 @@ export const getPlatformAdminSession = createServerFn({ method: "GET" })
       email: (context.claims as any)?.email ?? null,
       userId: context.userId as string,
       /** True when nobody has claimed the platform yet (first-admin setup). */
-      needsBootstrap: hasAdminCreds ? (activeAdminCount ?? 0) === 0 : false,
-      adminConfigured: hasAdminCreds,
+      needsBootstrap: adminConfigured ? (activeAdminCount ?? 0) === 0 : false,
+      adminConfigured,
+      adminConfigIssue,
     };
   });
 

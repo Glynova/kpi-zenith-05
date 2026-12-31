@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { Shield, ShieldCheck } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, RefreshCw, Shield, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { BackHeader, GroupCard, PrimaryButton, ShopLoadingState } from "@/components/shop-ui";
@@ -15,6 +15,10 @@ import {
   adminTeamLookupInvite,
 } from "@/lib/admin-team.functions";
 import { amIPlatformAdmin } from "@/lib/billing.functions";
+import {
+  getAdminAuthConfigStatus,
+  recheckAdminAuthConfigStatus,
+} from "@/lib/platform-auth.functions";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { isSupabaseConfigured } from "@/lib/shop-store";
 
@@ -62,6 +66,113 @@ function AdminLoginPage() {
   const [existingPassword, setExistingPassword] = useState("");
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
 
+  // Server admin Supabase diagnostic state
+  const [recheckingConfig, setRecheckingConfig] = useState(false);
+  const [loginConfigError, setLoginConfigError] = useState<string | null>(null);
+  const configQuery = useQuery({
+    queryKey: ["admin", "config-status"],
+    queryFn: () => getAdminAuthConfigStatus(),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const configStatus = configQuery.data ?? null;
+  const hasConfigDiagnostic = Boolean(
+    configStatus &&
+    (!configStatus.configured ||
+      configStatus.keyKind === "publishable_mistake" ||
+      configStatus.adminProbeStatus === "invalid_key" ||
+      configStatus.adminProbeStatus === "unreachable"),
+  );
+
+  async function handleRecheckConfig() {
+    setRecheckingConfig(true);
+    try {
+      const fresh = await recheckAdminAuthConfigStatus();
+      queryClient.setQueryData(["admin", "config-status"], fresh);
+      if (fresh.configured && fresh.adminProbeStatus === "ok") {
+        setLoginConfigError(null);
+        toast.success("Supabase admin connection verified.");
+      }
+    } catch {
+      toast.error("Could not recheck Supabase server configuration.");
+    } finally {
+      setRecheckingConfig(false);
+    }
+  }
+
+  function renderConfigDiagnosticBanner() {
+    const message = loginConfigError ?? (hasConfigDiagnostic ? configStatus?.message : null);
+    if (!message) return null;
+    const isInvalidOrUnconfigured =
+      Boolean(loginConfigError) ||
+      !configStatus?.configured ||
+      configStatus?.adminProbeStatus === "invalid_key";
+    const keyItems = configStatus?.missingKeys ?? [];
+    const keyLabel =
+      configStatus?.keyKind === "publishable_mistake"
+        ? "Publishable/anon key detected"
+        : configStatus?.keyKind === "opaque_secret"
+          ? "Secret key format (sb_secret_*)"
+          : configStatus?.keyKind === "legacy_jwt"
+            ? "Legacy service_role JWT"
+            : null;
+
+    return (
+      <div
+        role="alert"
+        className={
+          isInvalidOrUnconfigured
+            ? "rounded-[12px] border border-amber-500/35 bg-amber-500/10 p-4 text-left"
+            : "rounded-[12px] border border-border bg-card p-4 text-left"
+        }
+      >
+        <div className="flex items-start gap-2.5">
+          <AlertTriangle
+            className={
+              isInvalidOrUnconfigured
+                ? "mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                : "mt-0.5 size-4 shrink-0 text-primary"
+            }
+          />
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="text-xs font-semibold text-foreground">
+              {configStatus?.adminProbeStatus === "invalid_key"
+                ? "Admin server key needs attention"
+                : !configStatus?.configured && configStatus
+                  ? "Admin server configuration incomplete"
+                  : "Admin connection issue"}
+            </p>
+            <p className="text-xs leading-relaxed text-muted-foreground">{message}</p>
+            {keyItems.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {keyItems.map((name) => (
+                  <span
+                    key={name}
+                    className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px] font-medium text-foreground"
+                  >
+                    {name}
+                  </span>
+                ))}
+              </div>
+            )}
+            {keyLabel && configStatus?.adminProbeStatus === "invalid_key" && (
+              <p className="text-[11px] text-muted-foreground">Detected key type: {keyLabel}</p>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleRecheckConfig()}
+              disabled={recheckingConfig}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-border bg-background px-3 text-xs font-semibold text-foreground transition hover:bg-muted/60 disabled:opacity-60"
+            >
+              <RefreshCw className={recheckingConfig ? "size-3 animate-spin" : "size-3"} />
+              {recheckingConfig ? "Checking..." : "Retry check"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   useEffect(() => {
     if (!inviteToken) {
       setInviteLoading(false);
@@ -94,8 +205,13 @@ function AdminLoginPage() {
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    setLoginConfigError(null);
     if (!isSupabaseConfigured()) {
-      toast.error("Supabase connection is not configured yet.");
+      const msg =
+        configStatus?.message ??
+        "Supabase connection is not configured yet. Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SERVICE_ROLE_KEY in Settings > Secrets.";
+      setLoginConfigError(msg);
+      toast.error(msg);
       return;
     }
     if (!email.trim() || !password) {
@@ -111,6 +227,12 @@ function AdminLoginPage() {
     }
     try {
       const check = await amIPlatformAdmin();
+      if (check.adminConfigIssue) {
+        setLoading(false);
+        setLoginConfigError(check.adminConfigIssue.message);
+        toast.error(check.adminConfigIssue.message);
+        return;
+      }
       if (!check.isPlatformAdmin) {
         await supabase.auth.signOut();
         setLoading(false);
@@ -131,9 +253,16 @@ function AdminLoginPage() {
         navigate({ to: "/admin", replace: true });
       }
     } catch (err) {
-      await supabase.auth.signOut().catch(() => {});
+      const message = extractErrorMessage(err, "Could not verify admin permissions.");
+      const looksLikeConfigErr =
+        /SUPABASE_|Settings > Secrets|invalid api key|invalid jwt|service role key/i.test(message);
+      if (looksLikeConfigErr) {
+        setLoginConfigError(message);
+      } else {
+        await supabase.auth.signOut().catch(() => {});
+      }
       setLoading(false);
-      toast.error(extractErrorMessage(err, "Could not verify admin permissions."));
+      toast.error(message);
     }
   }
 
@@ -262,6 +391,8 @@ function AdminLoginPage() {
             subtitle="Set up your password or sign in to open Daraven Admin."
             backTo="/"
           />
+
+          {renderConfigDiagnosticBanner()}
 
           {!validInvite ? (
             <GroupCard className="space-y-4 p-6 text-center">
@@ -432,6 +563,7 @@ function AdminLoginPage() {
     <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-10">
       <div className="mx-auto w-full max-w-[440px] space-y-4">
         <BackHeader title="Admin sign in" subtitle="For Daraven platform staff only." backTo="/" />
+        {renderConfigDiagnosticBanner()}
         <form onSubmit={handleLogin} className="space-y-4">
           <GroupCard className="space-y-4 p-5 sm:p-6">
             <div className="mx-auto grid size-14 place-items-center rounded-[12px] bg-navy text-gold">

@@ -1,8 +1,10 @@
+-- Ordered copy of drizzle/pending/01_commerce_connections.sql
+
 -- Phase 1 commerce: provider connections + server-only credential references.
 -- Rollback (only while empty): DROP TABLE public.commerce_credentials; DROP TABLE public.commerce_connections;
 -- Preflight: requires public.is_business_member(uuid), public.can_write_business(uuid), public.businesses.
 
-CREATE TABLE public.commerce_connections (
+CREATE TABLE IF NOT EXISTS public.commerce_connections (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   provider text NOT NULL CHECK (provider IN ('shopify','tiktok_shop','shopee','lazada','cj','storefront')),
@@ -63,7 +65,7 @@ REVOKE ALL ON FUNCTION public.guard_commerce_connection_actor() FROM PUBLIC, ano
 
 -- Credential references only: the token itself lives in a server secret manager.
 -- No grants to anon/authenticated, RLS on with no policies => service role only.
-CREATE TABLE public.commerce_credentials (
+CREATE TABLE IF NOT EXISTS public.commerce_credentials (
   connection_id uuid PRIMARY KEY REFERENCES public.commerce_connections(id) ON DELETE CASCADE,
   business_id uuid NOT NULL REFERENCES public.businesses(id),
   secret_ref text NOT NULL,

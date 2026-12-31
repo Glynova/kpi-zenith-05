@@ -56,6 +56,48 @@ export function hasConfiguredSupabaseEnv(): boolean {
   return Boolean(url && publishableKey);
 }
 
+export type SupabaseServiceRoleKeyKind =
+  "opaque_secret" | "legacy_jwt" | "publishable_mistake" | "unknown" | "missing";
+
+function decodeJwtRole(token: string): string | null {
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    let decoded = "";
+    if (typeof Buffer !== "undefined") {
+      decoded = Buffer.from(padded, "base64").toString("utf8");
+    } else if (typeof atob === "function") {
+      decoded = atob(padded);
+    } else {
+      return null;
+    }
+    const payload = JSON.parse(decoded) as { role?: unknown };
+    return typeof payload?.role === "string" ? payload.role : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Classifies a configured SUPABASE_SERVICE_ROLE_KEY without exposing its value.
+ * Detects opaque secret keys (sb_secret_*), legacy service_role JWTs, and common
+ * mistakes such as pasting a publishable or anon key into the server secret slot.
+ */
+export function classifySupabaseServiceRoleKey(
+  value: string | null | undefined,
+): SupabaseServiceRoleKeyKind {
+  const clean = readConfiguredEnv(value);
+  if (!clean) return "missing";
+  if (clean.startsWith("sb_secret_")) return "opaque_secret";
+  if (clean.startsWith("sb_publishable_")) return "publishable_mistake";
+  const jwtRole = decodeJwtRole(clean);
+  if (jwtRole === "service_role") return "legacy_jwt";
+  if (jwtRole === "anon") return "publishable_mistake";
+  return "unknown";
+}
+
 /** Expected Supabase project reference owning auth and application data. */
 export const EXPECTED_SUPABASE_PROJECT_ID = "pjbnnblwmwnijfhgqyeq";
 

@@ -307,6 +307,10 @@ export type PromoCheck =
     }
   | { ok: false; error: PromoValidationError };
 
+function escapeIlikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
 /**
  * Server-side promo validation. The client never computes a discount; it only
  * displays what this function returns.
@@ -318,12 +322,22 @@ export async function validatePromoCode(
   const code = opts.code.trim().toUpperCase();
   if (!code) return { ok: false, error: "not_found" };
 
-  const { data: promo } = await admin
+  const { data: promo, error: promoErr } = await admin
     .from("promo_codes")
     .select("*")
-    .ilike("code", code)
+    .ilike("code", escapeIlikePattern(code))
     .maybeSingle();
-  if (!promo) return { ok: false, error: "not_found" };
+  if (promoErr) {
+    throw new Error(`Could not validate promo code: ${promoErr.message}`);
+  }
+  if (
+    !promo ||
+    String(promo.code ?? "")
+      .trim()
+      .toUpperCase() !== code
+  ) {
+    return { ok: false, error: "not_found" };
+  }
   if (!promo.active) return { ok: false, error: "inactive" };
 
   const now = Date.now();
@@ -346,11 +360,14 @@ export async function validatePromoCode(
     return { ok: false, error: "limit_reached" };
 
   if (promo.max_per_business != null) {
-    const { count } = await admin
+    const { count, error: countErr } = await admin
       .from("promo_code_redemptions")
       .select("id", { count: "exact", head: true })
       .eq("promo_code_id", promo.id)
       .eq("business_id", opts.businessId);
+    if (countErr) {
+      throw new Error(`Could not verify promo usage limit: ${countErr.message}`);
+    }
     if ((count ?? 0) >= Number(promo.max_per_business))
       return { ok: false, error: "business_limit_reached" };
   }
@@ -451,7 +468,13 @@ export async function redeemPromoCode(
     .maybeSingle();
   const nextCount = Number(latestPromo?.redemption_count ?? promo.redemption_count ?? 0) + 1;
 
-  await admin.from("promo_codes").update({ redemption_count: nextCount }).eq("id", promo.id);
+  const { error: countUpdateErr } = await admin
+    .from("promo_codes")
+    .update({ redemption_count: nextCount })
+    .eq("id", promo.id);
+  if (countUpdateErr) {
+    console.warn("[Promo] Could not update redemption_count:", countUpdateErr.message);
+  }
 
   // Retire any previous discount for this business before recording the new one.
   await admin
@@ -460,7 +483,7 @@ export async function redeemPromoCode(
     .eq("business_id", args.businessId)
     .eq("active", true);
 
-  await admin.from("subscription_discounts").insert({
+  const { error: discountInsertErr } = await admin.from("subscription_discounts").insert({
     business_id: args.businessId,
     subscription_id: args.subscriptionId,
     promo_code_id: promo.id,
@@ -475,6 +498,9 @@ export async function redeemPromoCode(
     provider_applied: args.providerApplied === true,
     fulfilment_status: args.providerApplied === true ? "provider_applied" : "manual_credit_pending",
   });
+  if (discountInsertErr) {
+    console.warn("[Promo] Could not insert subscription_discounts row:", discountInsertErr.message);
+  }
 
   // A promo code owned by a partner also attributes the business to them when
   // no referral-link attribution exists yet (deterministic: link wins).
@@ -524,8 +550,19 @@ export async function redeemCheckoutPromoSnapshot(
     promo = data ?? null;
   }
   if (!promo) {
-    const { data } = await admin.from("promo_codes").select("*").ilike("code", code).maybeSingle();
-    promo = data ?? null;
+    const { data } = await admin
+      .from("promo_codes")
+      .select("*")
+      .ilike("code", escapeIlikePattern(code))
+      .maybeSingle();
+    if (
+      data &&
+      String(data.code ?? "")
+        .trim()
+        .toUpperCase() === code
+    ) {
+      promo = data;
+    }
   }
 
   if (promo) {

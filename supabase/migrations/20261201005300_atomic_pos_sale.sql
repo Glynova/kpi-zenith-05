@@ -1,3 +1,6 @@
+-- Ordered copy of drizzle/migrations/0053_atomic_pos_sale.sql
+-- Part of reconstructed Daraven migration suite for pjbnnblwmwnijfhgqyeq
+
 -- Apply 0052_product_tax_rate_guard.sql first. Its product-rate tax validator
 -- is called explicitly here, and its deferred item trigger validates again at commit.
 CREATE OR REPLACE FUNCTION public.create_complete_pos_sale(
