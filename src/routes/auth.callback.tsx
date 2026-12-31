@@ -1,19 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 
-import { BrandIdentity } from "@/components/brand-logo";
-import { GroupCard, PrimaryButton } from "@/components/shop-ui";
+import { GroupCard, ShopLoadingState } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
-import { consumePendingGmailConnect, syncSessionGmailGrantToServer } from "@/lib/gmail-broker";
+import { parseCallbackOtpParams } from "@/lib/auth-flow-helpers";
 import {
   consumePendingOAuthNext,
   GOOGLE_OAUTH_POPUP_MESSAGE_TYPES,
   parseOAuthCallbackError,
   sanitizeOAuthNextPath,
-  type GoogleOAuthPopupMessage,
 } from "@/lib/google-auth";
-import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
+import { isInviteToken } from "@/lib/invite-links";
 import { postAuthDestination } from "@/lib/post-auth";
 import { storeReferralCode } from "@/lib/referral-storage";
 
@@ -21,206 +19,130 @@ export const Route = createFileRoute("/auth/callback")({
   component: AuthCallbackPage,
 });
 
-type CallbackStatus = "loading" | "popup_done" | "error";
-
-function notifyOpenerAndClose(payload: GoogleOAuthPopupMessage): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    const opener = window.opener as Window | null;
-    if (!opener || opener.closed) return false;
-    opener.postMessage(payload, window.location.origin);
-    window.close();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function AuthCallbackPage() {
   const navigate = useNavigate();
-  const startedRef = useRef(false);
-  const [status, setStatus] = useState<CallbackStatus>("loading");
-  const [title, setTitle] = useState("Finishing sign-in...");
-  const [message, setMessage] = useState("Please wait while we verify your account.");
+  const [errorState, setErrorState] = useState<{ title: string; message: string } | null>(null);
 
   useEffect(() => {
-    if (startedRef.current) return;
-    startedRef.current = true;
+    let active = true;
 
-    async function handleCallback() {
-      const searchStr = window.location.search;
-      const hashStr = window.location.hash;
-      const params = new URLSearchParams(searchStr);
+    async function completeCallback() {
+      const search = window.location.search;
+      const hash = window.location.hash;
+      const params = new URLSearchParams(search);
       const isPopup = params.get("popup") === "1";
-      const code = params.get("code")?.trim() || null;
-      const refCode = params.get("ref")?.trim() || null;
-      const inviteToken = params.get("invite")?.trim() || null;
-      const nextParam = sanitizeOAuthNextPath(params.get("next"));
-      const isGmailConnect = params.get("gmail_connect") === "1";
-      const poId = params.get("po")?.trim() || null;
+      const ref = params.get("ref");
+      const invite = params.get("invite");
+      const next = sanitizeOAuthNextPath(params.get("next"));
 
-      if (refCode) {
-        storeReferralCode(refCode);
-      }
-      if (isInviteToken(inviteToken)) {
-        try {
-          window.sessionStorage.setItem(PENDING_INVITE_KEY, inviteToken);
-        } catch {
-          // ignore storage errors
-        }
-      }
+      if (ref) storeReferralCode(ref);
 
-      const oauthError = parseOAuthCallbackError(hashStr, searchStr);
+      const oauthError = parseOAuthCallbackError(hash, search);
       if (oauthError) {
-        if (isPopup) {
-          const posted = notifyOpenerAndClose({
-            type: GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.ERROR,
-            code: oauthError.code,
-            description: oauthError.description,
-            message: oauthError.message,
-          });
-          if (posted) {
-            setStatus("popup_done");
-            setTitle(oauthError.title);
-            setMessage("You can close this window and return to Daraven.");
-            return;
-          }
-        }
-        setStatus("error");
-        setTitle(oauthError.title);
-        setMessage(oauthError.message);
-        return;
-      }
-
-      if (isPopup && code) {
-        const posted = notifyOpenerAndClose({
-          type: GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.CODE,
-          code,
-        });
-        if (posted) {
-          setStatus("popup_done");
-          setTitle("Google sign-in verified");
-          setMessage("You can close this window and continue in Daraven.");
+        if (isPopup && window.opener) {
+          window.opener.postMessage(
+            {
+              type: GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.ERROR,
+              code: oauthError.code,
+              description: oauthError.description,
+              message: oauthError.message,
+            },
+            window.location.origin,
+          );
+          window.close();
           return;
         }
+        if (active) setErrorState({ title: oauthError.title, message: oauthError.message });
+        return;
       }
 
+      const code = params.get("code")?.trim();
       if (code) {
-        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-        if (exchangeError) {
-          // If another tab/opener already consumed the single-use PKCE code, check for an active session.
-          const { data: existing } = await supabase.auth.getSession();
-          if (!existing.session) {
-            setStatus("error");
-            setTitle("Could not finish Google sign-in");
-            setMessage(
-              exchangeError.message ||
-                "The sign-in code could not be verified or has expired. Please try again.",
-            );
+        if (isPopup && window.opener) {
+          window.opener.postMessage(
+            { type: GOOGLE_OAUTH_POPUP_MESSAGE_TYPES.CODE, code },
+            window.location.origin,
+          );
+          return;
+        }
+        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        if (error) {
+          if (active) {
+            setErrorState({
+              title: "Could not complete sign-in",
+              message: error.message || "The sign-in link may have expired. Please try again.",
+            });
+          }
+          return;
+        }
+      } else {
+        const otp = parseCallbackOtpParams(search);
+        if (otp) {
+          const { error } = await supabase.auth.verifyOtp({
+            token_hash: otp.tokenHash,
+            type: otp.type,
+          });
+          if (error) {
+            if (active) {
+              setErrorState({
+                title: "Verification link expired",
+                message: error.message || "Please request a new link and try again.",
+              });
+            }
             return;
           }
         }
       }
 
-      if (isPopup) {
-        setStatus("popup_done");
-        setTitle("You're signed in");
-        setMessage("You can close this window and return to Daraven.");
-        try {
-          window.close();
-        } catch {
-          // browser kept tab open; user can close manually
-        }
+      if (!active) return;
+      if (isInviteToken(invite)) {
+        await navigate({
+          to: "/invite/$token" as never,
+          params: { token: invite } as never,
+          replace: true,
+        });
         return;
       }
-
-      if (isGmailConnect) {
-        try {
-          await syncSessionGmailGrantToServer();
-        } finally {
-          consumePendingGmailConnect();
-        }
-        if (poId) {
-          navigate({ to: "/purchase-orders", replace: true });
-        } else {
-          navigate({ to: "/gmail", replace: true });
-        }
+      const target = next ?? consumePendingOAuthNext();
+      if (target) {
+        await navigate({ to: target, replace: true });
         return;
       }
-
-      const { data: sessionRes } = await supabase.auth.getSession();
-      if (!sessionRes.session) {
-        setStatus("error");
-        setTitle("Sign-in session not found");
-        setMessage("We could not establish your session. Please try signing in again.");
-        return;
-      }
-
-      const returnTarget = nextParam ?? consumePendingOAuthNext();
-      if (returnTarget) {
-        navigate({ to: returnTarget, replace: true });
-        return;
-      }
-
-      const destination = await postAuthDestination();
-      navigate({ to: destination, replace: true });
+      const dest = await postAuthDestination();
+      await navigate({ to: dest, replace: true });
     }
 
-    void handleCallback().catch((err: unknown) => {
-      setStatus("error");
-      setTitle("Could not finish sign-in");
-      setMessage(
-        err instanceof Error
-          ? err.message
-          : "Something interrupted the sign-in redirect. Please try again.",
-      );
-    });
+    void completeCallback();
+    return () => {
+      active = false;
+    };
   }, [navigate]);
 
-  return (
-    <div className="min-h-dvh bg-background px-5 py-10 sm:flex sm:flex-col sm:items-center sm:justify-center sm:px-8">
-      <div className="mx-auto w-full max-w-[420px] space-y-5 text-center">
-        <div className="flex justify-center">
-          <BrandIdentity />
-        </div>
-
-        <GroupCard className="space-y-4 p-6 sm:p-8">
-          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-muted">
-            {status === "loading" && <Loader2 className="size-6 animate-spin text-primary" />}
-            {status === "popup_done" && <CheckCircle2 className="size-6 text-success" />}
-            {status === "error" && <AlertCircle className="size-6 text-destructive" />}
-          </div>
-
-          <div className="space-y-1.5">
-            <h1 className="font-display text-xl font-extrabold text-foreground">{title}</h1>
-            <p className="text-sm leading-relaxed text-muted-foreground">{message}</p>
-          </div>
-
-          {status === "popup_done" && (
-            <PrimaryButton type="button" onClick={() => window.close()}>
-              Close window
-            </PrimaryButton>
-          )}
-
-          {status === "error" && (
-            <div className="flex flex-col gap-2.5 pt-1">
-              <Link
-                to="/auth"
-                replace
-                className="inline-flex min-h-[46px] w-full items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
-              >
-                Back to sign in
-              </Link>
-              <Link
-                to="/"
-                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-border bg-card px-5 text-sm font-semibold text-foreground transition hover:bg-muted/60"
-              >
-                Go home
-              </Link>
+  if (errorState) {
+    return (
+      <div className="min-h-dvh bg-background px-5 py-7 sm:flex sm:flex-col sm:justify-center sm:px-8">
+        <div className="mx-auto w-full max-w-[440px]">
+          <GroupCard className="space-y-4 p-6 text-center">
+            <div className="mx-auto grid size-12 place-items-center rounded-xl bg-destructive/10 text-destructive">
+              <AlertCircle className="size-6" />
             </div>
-          )}
-        </GroupCard>
+            <h1 className="font-display text-lg font-bold text-foreground">{errorState.title}</h1>
+            <p className="text-xs leading-relaxed text-muted-foreground">{errorState.message}</p>
+            <Link
+              to="/auth"
+              className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+            >
+              Back to sign in
+            </Link>
+          </GroupCard>
+        </div>
       </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-background px-5">
+      <ShopLoadingState label="Finishing sign in..." />
     </div>
   );
 }

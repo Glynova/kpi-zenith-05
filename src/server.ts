@@ -1,47 +1,21 @@
-import "./lib/error-capture";
-import { createStartHandler, defaultStreamHandler } from "@tanstack/react-start/server";
-import type { Register } from "@tanstack/react-router";
-import type { RequestHandler } from "@tanstack/react-start/server";
-import { applyAdminSecurityHeaders } from "./lib/admin-route-security";
-import { handleDemoVideoRequest } from "./lib/demo-video-r2";
-import { isRequestAbortError } from "./lib/error-capture";
+import handler from "@tanstack/react-start/server-entry";
 
-const startFetch = createStartHandler(defaultStreamHandler);
-
-export type ServerEntry = { fetch: RequestHandler<Register> };
-
-function getPathname(request: Request): string {
-  try {
-    return new URL(request.url).pathname;
-  } catch {
-    return "";
-  }
-}
-
-export function createServerEntry(entry: ServerEntry): ServerEntry {
-  return {
-    async fetch(request, opts) {
-      const pathname = getPathname(request);
-      try {
-        if (pathname.startsWith("/demo-videos/")) {
-          const demoVideoResponse = await handleDemoVideoRequest(request);
-          if (demoVideoResponse) {
-            return demoVideoResponse;
-          }
-        }
-        const response = await entry.fetch(request, opts);
-        return applyAdminSecurityHeaders(response, pathname);
-      } catch (error) {
-        if (request.signal?.aborted || isRequestAbortError(error)) {
-          return applyAdminSecurityHeaders(
-            new Response(null, { status: 499, statusText: "Client Closed Request" }),
-            pathname,
-          );
-        }
-        throw error;
-      }
+function jsonHealthResponse(): Response {
+  return new Response(JSON.stringify({ ok: true, status: "healthy" }), {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
     },
-  };
+  });
 }
 
-export default createServerEntry({ fetch: startFetch });
+export default {
+  async fetch(request: Request, env?: unknown, ctx?: unknown): Promise<Response> {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/health" || pathname === "/healthz" || pathname === "/api/health") {
+      return jsonHealthResponse();
+    }
+    return handler.fetch(request, env as never, ctx as never);
+  },
+};
