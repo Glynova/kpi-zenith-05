@@ -114,6 +114,7 @@ import {
   toggleShopPromotion,
   type ShopPromoRecord,
 } from "@/lib/retail-modules";
+import { formatCurrencyExact } from "@/lib/format";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { reconcileActiveDiscount, type ActiveDiscountSource } from "@/lib/pos-discount";
 import { evaluatePosOrderTax } from "@/lib/pos-tax";
@@ -213,8 +214,11 @@ function SellPosPage() {
     verifyStaffPin,
     switchPosCashier,
     clearPosCashier,
-    formatPhp,
   } = useShopStore();
+  const formatPhp = useCallback(
+    (amount: number) => formatCurrencyExact(amount, state.currencyCode || state.currency || "PHP"),
+    [state.currencyCode, state.currency],
+  );
   const { isReadOnly } = useWorkspaceWriteAccess();
   const readOnlyTitle = isReadOnly ? "Renew in Billing to ring up sales or edit orders" : undefined;
 
@@ -2762,8 +2766,10 @@ function SellPosPage() {
 
   /* 3 Charge */
   if (view === "charge") {
-    const numericCash = cashTendered === "" ? totalDue : Number(cashTendered) || 0;
-    const change = Math.max(0, numericCash - totalDue);
+    const exactTotalDue = Math.round((Number.isFinite(totalDue) ? totalDue : 0) * 100) / 100;
+    const numericCash = cashTendered === "" ? exactTotalDue : Number(cashTendered) || 0;
+    const change = Math.max(0, Math.round((numericCash - exactTotalDue) * 100) / 100);
+    const quickAmounts = Array.from(new Set([exactTotalDue, 200, 500, 1000]));
 
     return (
       <PageStage size="narrow">
@@ -3018,7 +3024,7 @@ function SellPosPage() {
               </label>
               <input
                 type="number"
-                value={cashTendered === "" ? String(totalDue) : cashTendered}
+                value={cashTendered === "" ? exactTotalDue.toFixed(2) : cashTendered}
                 onChange={(e) => {
                   setCheckoutError(null);
                   setCashTendered(e.target.value);
@@ -3027,17 +3033,17 @@ function SellPosPage() {
               />
             </div>
             <div className="flex flex-wrap gap-2">
-              {[totalDue, 200, 500, 1000].map((amt) => (
+              {quickAmounts.map((amt, idx) => (
                 <button
-                  key={amt}
+                  key={`${amt}-${idx}`}
                   type="button"
                   onClick={() => {
                     setCheckoutError(null);
-                    setCashTendered(String(amt));
+                    setCashTendered(amt.toFixed(2));
                   }}
                   className="h-10 rounded-full bg-muted/70 px-4 text-sm font-semibold text-foreground ring-1 ring-border hover:bg-secondary"
                 >
-                  {amt === totalDue ? `Exact (${formatPhp(amt)})` : formatPhp(amt)}
+                  {amt === exactTotalDue ? `Exact (${formatPhp(amt)})` : formatPhp(amt)}
                 </button>
               ))}
             </div>

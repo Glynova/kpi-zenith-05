@@ -1,4 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
+import {
+  formatStorageUploadError,
+  isBucketNotFoundError,
+  type EnsureBucketsResult,
+} from "@/lib/storage-buckets";
+import { ensureWorkspaceStorageBuckets } from "@/lib/storage-buckets.functions";
 import { extractBucketObjectPath, pickBusinessLogoCandidate } from "@/lib/supabase-sync";
 
 export { extractBucketObjectPath, pickBusinessLogoCandidate };
@@ -164,4 +170,92 @@ export async function syncBusinessLogoFromStorage(params: {
     status: "restored",
     persisted,
   };
+}
+
+export type UploadProductImageInput = {
+  businessId: string;
+  path: string;
+  file: File;
+  cacheControl?: string;
+  upsert?: boolean;
+  contentType?: string;
+};
+
+type UploadClientLike = {
+  upload: (
+    path: string,
+    file: File,
+    options: { cacheControl?: string; upsert?: boolean; contentType?: string },
+  ) => Promise<{ error: unknown | null }>;
+};
+
+const pendingBucketEnsures = new Map<string, Promise<EnsureBucketsResult>>();
+
+function ensureBucketsOnce(
+  businessId: string,
+  ensureFn: (id: string) => Promise<EnsureBucketsResult>,
+): Promise<EnsureBucketsResult> {
+  const existing = pendingBucketEnsures.get(businessId);
+  if (existing) return existing;
+  const promise = ensureFn(businessId).finally(() => {
+    pendingBucketEnsures.delete(businessId);
+  });
+  pendingBucketEnsures.set(businessId, promise);
+  return promise;
+}
+
+/**
+ * Core upload flow exported for unit testing: uploads directly first, and on
+ * "Bucket not found" triggers the server bucket-provisioner once and retries once.
+ */
+export async function executeUploadWithBucketRecovery(
+  input: UploadProductImageInput,
+  deps: {
+    uploadClient: UploadClientLike;
+    ensureBuckets: (businessId: string) => Promise<EnsureBucketsResult>;
+  },
+): Promise<void> {
+  const options = {
+    ...(input.cacheControl ? { cacheControl: input.cacheControl } : {}),
+    ...(typeof input.upsert === "boolean" ? { upsert: input.upsert } : {}),
+    ...(input.contentType ? { contentType: input.contentType } : {}),
+  };
+
+  const firstAttempt = await deps.uploadClient.upload(input.path, input.file, options);
+  if (!firstAttempt.error) return;
+
+  if (!isBucketNotFoundError(firstAttempt.error)) {
+    throw new Error(formatStorageUploadError(firstAttempt.error));
+  }
+
+  const ensured = await ensureBucketsOnce(input.businessId, deps.ensureBuckets);
+  if (!ensured.ok) {
+    throw new Error(ensured.message);
+  }
+
+  const retryAttempt = await deps.uploadClient.upload(input.path, input.file, options);
+  if (retryAttempt.error) {
+    throw new Error(formatStorageUploadError(retryAttempt.error));
+  }
+}
+
+/**
+ * Uploads a workspace asset (logo, staff avatar, product photo, or Form 2307 PDF)
+ * to the private `product-images` bucket with automatic missing-bucket recovery.
+ */
+export async function uploadToProductImagesBucket(input: UploadProductImageInput): Promise<void> {
+  await executeUploadWithBucketRecovery(input, {
+    uploadClient: supabase.storage.from(BUCKET),
+    ensureBuckets: async (businessId) => {
+      try {
+        return await ensureWorkspaceStorageBuckets({ data: { businessId } });
+      } catch (err) {
+        return {
+          ok: false,
+          code: "provision_failed",
+          message: formatStorageUploadError(err, "Could not initialize storage bucket."),
+        };
+      }
+    },
+  });
 }

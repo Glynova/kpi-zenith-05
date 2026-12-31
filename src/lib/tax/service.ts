@@ -7,6 +7,7 @@ import {
   isMissingSchemaTableError,
 } from "@/lib/schema-cache-fallback";
 import { extractErrorMessage } from "@/lib/setup-helpers";
+import { uploadToProductImagesBucket } from "@/lib/storage-images";
 import {
   assertActiveBusinessSubscription,
   isBusinessSubscriptionWriteAllowed,
@@ -2118,14 +2119,15 @@ export async function uploadForm2307File(
 
   if (hasConfiguredSupabaseEnv()) {
     try {
-      const { error } = await db.storage.from("product-images").upload(objectPath, file, {
+      await uploadToProductImagesBucket({
+        businessId,
+        path: objectPath,
+        file,
         cacheControl: "3600",
         upsert: false,
         contentType: file.type || undefined,
       });
-      if (!error) {
-        return objectPath;
-      }
+      return objectPath;
     } catch {
       // Fallback cleanly to browser preview URL if storage policy/bucket isn't ready
     }

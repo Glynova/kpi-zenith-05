@@ -1,4 +1,11 @@
-import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Suspense } from "react";
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  useRouterState,
+  type ErrorComponentProps,
+} from "@tanstack/react-router";
 import {
   Handshake,
   Link2,
@@ -14,11 +21,22 @@ import {
   Sun,
 } from "lucide-react";
 import { BrandIdentity } from "@/components/brand-logo";
+import { RouteErrorFallback } from "@/components/route-error-fallback";
+import { ShopLoadingState } from "@/components/shop-ui";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
+function AffiliateError(props: ErrorComponentProps) {
+  return (
+    <div className="min-h-screen bg-background px-4 py-12 text-foreground">
+      <RouteErrorFallback {...props} homeTo="/affiliate" homeLabel="Partner home" />
+    </div>
+  );
+}
+
 export const Route = createFileRoute("/_authenticated/affiliate")({
   component: AffiliateLayout,
+  errorComponent: AffiliateError,
 });
 
 const LINKS = [
@@ -93,7 +111,9 @@ function AffiliateLayout() {
             })}
           </div>
         </div>
-        <Outlet />
+        <Suspense fallback={<ShopLoadingState label="Loading partner page..." />}>
+          <Outlet />
+        </Suspense>
       </div>
     </div>
   );

@@ -7,6 +7,55 @@ export const MISSING_COMPLIANCE_TABLE_WARNING =
 export const MISSING_ADMIN_TABLE_WARNING =
   "Admin portal tables are not installed yet in Supabase. Run docs/database/repair-admin-foundation.sql in Supabase SQL Editor to enable admin access and reload the schema cache.";
 
+export const PRODUCTS_MIGRATION_MESSAGE =
+  "Your Supabase database is missing canonical columns on public.products (such as is_purchasable or consumption_mode). Run supabase/migrations/20261231000300_sync_full_products_schema_parity.sql in Supabase SQL Editor and reload the schema cache.";
+
+/**
+ * Strict allowlist of optional made-from and extended item columns on `public.products`
+ * that may be safely omitted when saving against an older/stale PostgREST schema cache.
+ * Core required columns (id, business_id, name, selling_price, cost_price, stock, status)
+ * are intentionally excluded.
+ */
+export const OPTIONAL_PRODUCT_SCHEMA_COLUMNS = [
+  "consumption_mode",
+  "output_quantity",
+  "labor_hours",
+  "labor_rate",
+  "overhead_per_unit",
+  "item_type",
+  "item_subtype",
+  "costing_method",
+  "track_stock",
+  "last_purchase_cost",
+  "default_tax_type",
+  "bundle_fixed_price",
+  "has_bom",
+  "has_variants",
+  "image_urls",
+  "negative_stock_mode",
+  "is_purchasable",
+  "is_sellable",
+  "inventory_model",
+  "product_type",
+  "average_cost",
+  "track_serial",
+  "track_batch",
+  "track_expiry",
+  "track_warranty",
+  "default_location_id",
+  "image_url",
+  "min_stock",
+  "reorder_level",
+  "reorder_quantity",
+  "tax_rate",
+  "barcode",
+  "description",
+  "brand",
+  "category_id",
+  "supplier_id",
+  "variant_options",
+] as const;
+
 const OPTIONAL_Z_READING_REGISTER_COLUMNS = new Set([
   "machine_id_no",
   "serial_number",

@@ -2,16 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 
-import { supabase } from "@/integrations/supabase/client";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
   extractBucketObjectPath,
   resolveImageSrc,
   SIGNED_URL_REFRESH_INTERVAL_MS,
+  uploadToProductImagesBucket,
 } from "@/lib/storage-images";
 import { Button } from "@/components/ui/button";
-
-const BUCKET = "product-images";
 
 function encodeImageFileToDataUrl(file: File, maxEdge = 720): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -183,12 +181,14 @@ export function ImageUpload({
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
       const safePrefix = pathPrefix ? `${pathPrefix.replace(/[^a-zA-Z0-9_-]/g, "")}-` : "";
       const path = `${businessId}/${safePrefix}${crypto.randomUUID()}.${ext}`;
-      const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
+      await uploadToProductImagesBucket({
+        businessId,
+        path,
+        file,
         cacheControl: "3600",
         upsert: false,
         contentType: file.type,
       });
-      if (error) throw error;
       onChange(path);
       setFileName(file.name);
       toast.success("Image uploaded");

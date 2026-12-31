@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, ImagePlus, Loader2, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { uploadToProductImagesBucket } from "@/lib/storage-images";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -64,10 +64,12 @@ export function ItemImages({ businessId, images, onChange }: Props) {
       const extension =
         file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
       const path = `${businessId}/${crypto.randomUUID()}.${extension}`;
-      const { error } = await supabase.storage
-        .from("product-images")
-        .upload(path, file, { contentType: file.type });
-      if (error) throw error;
+      await uploadToProductImagesBucket({
+        businessId,
+        path,
+        file,
+        contentType: file.type,
+      });
       onChange([...images, path]);
       setCameraOpen(false);
       setShot(null);

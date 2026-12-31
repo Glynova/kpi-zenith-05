@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileText, Printer, Receipt, RotateCcw } from "lucide-react";
@@ -28,7 +28,7 @@ import {
   isoDateKey,
   useBusinessDateKey,
 } from "@/lib/date-range";
-import { formatExactReceiptDateTime } from "@/lib/format";
+import { formatCurrencyExact, formatExactReceiptDateTime } from "@/lib/format";
 import { getInvoiceStatusTone, getQuotationStatusTone, isInvoiceOverdue } from "@/lib/invoices";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { formatOrderFulfillmentSummary, getOrderFulfillmentLabel } from "@/lib/pos-order-details";
@@ -77,8 +77,11 @@ function downloadCsvFile(filename: string, content: string) {
 
 function SalesHistoryPage() {
   const navigate = useNavigate();
-  const { state, loading, refundSale, discardOfflineSaleItem, verifyStaffPin, formatPhp } =
-    useShopStore();
+  const { state, loading, refundSale, discardOfflineSaleItem, verifyStaffPin } = useShopStore();
+  const formatPhp = useCallback(
+    (amount: number) => formatCurrencyExact(amount, state.currencyCode || state.currency || "PHP"),
+    [state.currencyCode, state.currency],
+  );
   const { isReadOnly } = useWorkspaceWriteAccess();
   const readOnlyTitle = isReadOnly ? "Renew in Billing to refund sales" : undefined;
   const [activeTab, setActiveTab] = useState<SalesHistoryTab>("ledger");

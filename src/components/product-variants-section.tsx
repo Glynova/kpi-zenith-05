@@ -12,6 +12,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Wand2, X } from "lucide-react";
 
 import { db, type Row } from "@/lib/db";
+import {
+  executeWithMissingColumnFallback,
+  OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+} from "@/lib/schema-cache-fallback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -270,14 +274,18 @@ export function useProductVariants(businessId: string | null) {
       }
     }
 
-    const { error: optionsError } = await db
-      .from("products")
-      .update({
+    const { error: optionsError } = await executeWithMissingColumnFallback(
+      {
         variant_options: options
           .filter((o) => o.name.trim() && splitValues(o.values).length)
           .map((o) => ({ name: o.name.trim(), values: splitValues(o.values) })),
-      })
-      .eq("id", productId);
+      },
+      (nextPayload) => db.from("products").update(nextPayload).eq("id", productId),
+      {
+        allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+        maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+      },
+    );
     if (optionsError) throw optionsError;
 
     setRemoved([]);

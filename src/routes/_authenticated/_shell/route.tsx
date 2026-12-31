@@ -1,5 +1,12 @@
-import { useEffect } from "react";
-import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Suspense, useEffect } from "react";
+import {
+  createFileRoute,
+  Outlet,
+  useNavigate,
+  useRouterState,
+  type ErrorComponentProps,
+} from "@tanstack/react-router";
+import { RouteErrorFallback } from "@/components/route-error-fallback";
 import { AppNavShell, ShopLoadingState } from "@/components/shop-ui";
 import { useBusiness } from "@/lib/business-context";
 import { resolveCurrentStaffMember } from "@/lib/employee-id";
@@ -7,8 +14,17 @@ import { canAccessRoute } from "@/lib/permissions";
 import { useShopStore } from "@/lib/shop-store";
 import { isRegularTimeClockOnly, resolveStaffHomeRoute } from "@/lib/staff-auth";
 
+function ShellError(props: ErrorComponentProps) {
+  return (
+    <AppNavShell>
+      <RouteErrorFallback {...props} homeTo="/dashboard" homeLabel="Go to dashboard" />
+    </AppNavShell>
+  );
+}
+
 export const Route = createFileRoute("/_authenticated/_shell")({
   component: Shell,
+  errorComponent: ShellError,
 });
 
 function Shell() {
@@ -57,7 +73,9 @@ function Shell() {
 
   return (
     <AppNavShell>
-      <Outlet />
+      <Suspense fallback={<ShopLoadingState label="Loading page..." />}>
+        <Outlet />
+      </Suspense>
     </AppNavShell>
   );
 }

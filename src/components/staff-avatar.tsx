@@ -5,14 +5,11 @@ import { toast } from "sonner";
 import defaultMaleAvatar from "@/assets/images/default_avatar_male_1797784856393.jpg";
 import defaultFemaleAvatar from "@/assets/images/default_avatar_female_1797784855765.jpg";
 import { useImageSrc } from "@/components/image-upload";
-import { supabase } from "@/integrations/supabase/client";
 import { normalizeStaffDefaultAvatar, type StaffDefaultAvatar } from "@/lib/employee-id";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { getAvatarToneClass, getInitials } from "@/lib/payroll-statutory";
-import { resolveImageSrc } from "@/lib/storage-images";
+import { resolveImageSrc, uploadToProductImagesBucket } from "@/lib/storage-images";
 import { cn } from "@/lib/utils";
-
-const BUCKET = "product-images";
 const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
 const MAX_SIZE_MB = 10;
 
@@ -224,12 +221,14 @@ export function StaffAvatarField({
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
       const safeExt = ["png", "jpg", "jpeg", "webp"].includes(ext) ? ext : "jpg";
       const path = `${businessId}/staff-avatar-${crypto.randomUUID()}.${safeExt}`;
-      const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
+      await uploadToProductImagesBucket({
+        businessId,
+        path,
+        file,
         cacheControl: "3600",
         upsert: false,
         contentType: file.type,
       });
-      if (error) throw error;
       onAvatarUrlChange(path);
       toast.success("Staff photo uploaded.");
     } catch (err) {

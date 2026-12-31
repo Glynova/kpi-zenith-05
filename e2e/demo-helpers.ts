@@ -75,6 +75,35 @@ export function readServerSupabaseEnv() {
 export function hasConfiguredSupabaseEnv() {
   return false;
 }
+export function classifySupabaseServiceRoleKey() {
+  return "missing";
+}
+export const EXPECTED_SUPABASE_PROJECT_ID = "pjbnnblwmwnijfhgqyeq";
+export function extractSupabaseProjectId(rawUrl) {
+  const clean = readConfiguredEnv(rawUrl);
+  if (!clean) return null;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    const match = parsed.hostname.toLowerCase().match(/^([a-z0-9-]+)\\.supabase\\.co$/);
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+export function readConfiguredSupabaseOrigin() {
+  return null;
+}
+export function getSupabaseProjectCheck() {
+  return {
+    configured: false,
+    origin: null,
+    projectId: null,
+    expectedProjectId: EXPECTED_SUPABASE_PROJECT_ID,
+    matchesExpected: false,
+    mismatch: false,
+  };
+}
 `.trim();
 
   await target.route("**/src/lib/env.ts*", async (route) => {

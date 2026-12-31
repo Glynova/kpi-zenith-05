@@ -7,6 +7,8 @@ import {
   isMissingSchemaColumnError,
   isMissingSchemaTableError,
   isMissingZReadingRegisterColumnError,
+  OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+  PRODUCTS_MIGRATION_MESSAGE,
 } from "@/lib/schema-cache-fallback";
 
 describe("schema-cache-fallback helpers", () => {
@@ -168,5 +170,121 @@ describe("schema-cache-fallback helpers", () => {
     const networkError = new Error("Failed to fetch");
     expect(isMissingSchemaTableError(networkError, "legal_entities")).toBe(false);
     expect(isMissingSchemaTableError(null, "legal_entities")).toBe(false);
+  });
+
+  it("strips missing made-from and extended item columns on product saves", async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const result = await executeWithMissingColumnFallback(
+      {
+        id: "prod-1",
+        business_id: "biz-1",
+        name: "Iced Latte",
+        selling_price: 150,
+        cost_price: 60,
+        status: "active",
+        consumption_mode: "on_sale",
+        is_purchasable: true,
+        is_sellable: true,
+        inventory_model: "stocked_item",
+        product_type: "standard",
+        average_cost: 60,
+        item_subtype: "standard_product",
+        negative_stock_mode: "inherit",
+      },
+      async (payload) => {
+        seen.push({ ...payload });
+        for (const col of [
+          "consumption_mode",
+          "is_purchasable",
+          "is_sellable",
+          "inventory_model",
+          "product_type",
+          "average_cost",
+        ]) {
+          if (col in payload) {
+            return {
+              error: {
+                code: "PGRST204",
+                message: `Could not find the '${col}' column of 'products' in the schema cache`,
+              },
+            };
+          }
+        }
+        if ("negative_stock_mode" in payload) {
+          return {
+            error: {
+              code: "42703",
+              message: 'column "negative_stock_mode" of relation "products" does not exist',
+            },
+          };
+        }
+        return { data: { id: "prod-1" }, error: null };
+      },
+      {
+        allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+        maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+      },
+    );
+
+    expect(result.error).toBeNull();
+    expect(result.data).toEqual({ id: "prod-1" });
+    expect(result.strippedColumns).toEqual([
+      "consumption_mode",
+      "is_purchasable",
+      "is_sellable",
+      "inventory_model",
+      "product_type",
+      "average_cost",
+      "negative_stock_mode",
+    ]);
+    expect(seen).toHaveLength(8);
+    expect(seen[7]).toEqual({
+      id: "prod-1",
+      business_id: "biz-1",
+      name: "Iced Latte",
+      selling_price: 150,
+      cost_price: 60,
+      status: "active",
+      item_subtype: "standard_product",
+    });
+    expect(PRODUCTS_MIGRATION_MESSAGE).toContain(
+      "20261231000300_sync_full_products_schema_parity.sql",
+    );
+  });
+
+  it("never strips core required product columns", async () => {
+    const coreCols = [
+      "id",
+      "business_id",
+      "name",
+      "selling_price",
+      "cost_price",
+      "stock",
+      "status",
+    ];
+    for (const col of coreCols) {
+      expect(OPTIONAL_PRODUCT_SCHEMA_COLUMNS).not.toContain(col);
+      const res = await executeWithMissingColumnFallback(
+        {
+          business_id: "biz-1",
+          name: "Item",
+          selling_price: 100,
+          cost_price: 50,
+          status: "active",
+        },
+        async () => ({
+          error: {
+            code: "PGRST204",
+            message: `Could not find the '${col}' column of 'products' in the schema cache`,
+          },
+        }),
+        {
+          allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+          maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+        },
+      );
+      expect(res.error).toBeTruthy();
+      expect(res.strippedColumns).toEqual([]);
+    }
   });
 });

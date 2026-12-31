@@ -19,7 +19,7 @@ export const Route = createFileRoute("/_authenticated/_shell/receivables")({
   component: OwedToYouPage,
 });
 
-export function OwedToYouPage() {
+function OwedToYouPage() {
   const { state, loading, collectCustomerBalance, addCustomPaymentMethod, formatPhp } =
     useShopStore();
   const { isReadOnly } = useWorkspaceWriteAccess();

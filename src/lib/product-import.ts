@@ -6,6 +6,10 @@ import { TAX_TABLES } from "@/lib/tax/service";
 import { normalizeUnit, toStockUnit, type UnitConversionRule } from "@/lib/units";
 import { ALL_KINDS, KIND_INFO, MADE_FROM, patchForKind, type ItemKind } from "@/lib/item-kinds";
 import { ACTIVE_WAREHOUSE_FILTER } from "@/lib/stock-counts";
+import {
+  executeWithMissingColumnFallback,
+  OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+} from "@/lib/schema-cache-fallback";
 
 export type ImportResult = { ok: number; failed: number; messages: string[]; created: string[] };
 
@@ -232,44 +236,54 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
       const supplier_id = rec.supplier ? await ensure("suppliers", rec.supplier, "Supplier") : null;
       const warehouse_id = defaultWh;
       const cost = nums.cost_price ?? 0;
-      const { data: product, error } = await db
-        .from("products")
-        .insert({
-          business_id: businessId,
-          name: rec.name,
-          sku: rec.sku || `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-          barcode: rec.barcode || null,
-          description: rec.description || null,
-          brand: rec.brand || null,
-          category_id,
-          supplier_id,
-          default_location_id: warehouse_id,
-          unit: normalizeUnit(rec.unit),
-          cost_price: cost,
-          selling_price: nums.selling_price ?? 0,
-          tax_rate: isNonVatPh ? 0 : (nums.tax_rate ?? 0),
-          default_tax_type: isNonVatPh
-            ? "VAT_EXEMPT"
-            : (nums.tax_rate ?? 0) > 0
-              ? "VAT"
-              : "VAT_EXEMPT",
-          reorder_level: nums.reorder_level ?? 0,
-          min_stock: nums.reorder_level ?? 0,
-          reorder_quantity: nums.reorder_quantity,
-          status,
-          ...(kind === "ready"
-            ? {
-                item_type: "product",
-                item_subtype: "standard_product",
-                product_type: "standard",
-                inventory_model: "stocked_item",
-                track_stock: true,
-              }
-            : patchForKind(kind)),
-        })
-        .select("id")
-        .single();
-      if (error) throw new Error(error.message);
+      const insertPayload: Record<string, unknown> = {
+        business_id: businessId,
+        name: rec.name,
+        sku: rec.sku || `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        barcode: rec.barcode || null,
+        description: rec.description || null,
+        brand: rec.brand || null,
+        category_id,
+        supplier_id,
+        default_location_id: warehouse_id,
+        unit: normalizeUnit(rec.unit),
+        cost_price: cost,
+        selling_price: nums.selling_price ?? 0,
+        tax_rate: isNonVatPh ? 0 : (nums.tax_rate ?? 0),
+        default_tax_type: isNonVatPh
+          ? "VAT_EXEMPT"
+          : (nums.tax_rate ?? 0) > 0
+            ? "VAT"
+            : "VAT_EXEMPT",
+        reorder_level: nums.reorder_level ?? 0,
+        min_stock: nums.reorder_level ?? 0,
+        reorder_quantity: nums.reorder_quantity,
+        status,
+        ...(kind === "ready"
+          ? {
+              item_type: "product",
+              item_subtype: "standard_product",
+              product_type: "standard",
+              inventory_model: "stocked_item",
+              track_stock: true,
+            }
+          : patchForKind(kind)),
+      };
+      const { data: productRaw, error } = await executeWithMissingColumnFallback(
+        insertPayload,
+        (nextPayload) => db.from("products").insert(nextPayload).select("id").single(),
+        {
+          allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+          maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+        },
+      );
+      if (error)
+        throw new Error(
+          error instanceof Error
+            ? error.message
+            : String((error as { message?: string })?.message ?? error),
+        );
+      const product = productRaw as { id: string };
       const finalSku = lc(rec.sku) || null;
       if (finalSku) {
         skus.add(finalSku);
@@ -404,15 +418,19 @@ export async function importProducts(businessId: string, rows: string[][]): Prom
     }[])
       merged.set(o.name, new Set(o.values));
     for (const [k, vals] of opts) merged.set(k, new Set([...(merged.get(k) ?? []), ...vals]));
-    await db
-      .from("products")
-      .update({
+    await executeWithMissingColumnFallback(
+      {
         has_variants: true,
         variant_options: [...merged]
           .slice(0, 3)
           .map(([name, values]) => ({ name, values: [...values] })),
-      })
-      .eq("id", productId);
+      },
+      (nextPayload) => db.from("products").update(nextPayload).eq("id", productId),
+      {
+        allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+        maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+      },
+    );
   }
 
   // Pass 3: "made from" components, e.g. "BEEF:100:g; BUN:1; KETCHUP:0.05".

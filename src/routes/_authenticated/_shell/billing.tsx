@@ -96,7 +96,7 @@ type PromoPreview = {
   usdMinimumApplied?: boolean;
 };
 
-export function PlanAndBillingPage({
+function PlanAndBillingPage({
   externalPromoRequest = null,
 }: {
   externalPromoRequest?: { code: string; seq: number } | null;

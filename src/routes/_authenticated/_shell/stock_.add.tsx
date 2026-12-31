@@ -7,10 +7,10 @@ import { toast } from "sonner";
 import { ReadOnlyUpgradeNotice } from "@/components/subscription-read-only";
 import { db, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
-import { supabase } from "@/integrations/supabase/client";
 import { useBusiness } from "@/lib/business-context";
 import { isLikelyOfflineError, isNavigatorOnline, withOfflineTimeout } from "@/lib/offline-store";
 import { extractErrorMessage } from "@/lib/setup-helpers";
+import { uploadToProductImagesBucket } from "@/lib/storage-images";
 import { useShopStore } from "@/lib/shop-store";
 import {
   assertActiveBusinessSubscription,
@@ -49,7 +49,6 @@ export const Route = createFileRoute("/_authenticated/_shell/stock_/add")({
   component: AddItemPage,
 });
 
-const BUCKET = "product-images";
 const ACCEPTED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
 const DEFAULT_LOW_STOCK_THRESHOLD = 5;
 
@@ -175,12 +174,14 @@ function AddItemPage() {
     try {
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
       const path = `${businessId}/${crypto.randomUUID()}.${ext}`;
-      const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
+      await uploadToProductImagesBucket({
+        businessId,
+        path,
+        file,
         cacheControl: "3600",
         upsert: false,
         contentType: file.type,
       });
-      if (error) throw error;
       setImagePath(path);
       setImageName(file.name);
       toast.success("Photo added");

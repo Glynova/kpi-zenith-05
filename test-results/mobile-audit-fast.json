@@ -1,17 +1,7 @@
 {
-  "total": 36,
+  "total": 34,
   "pageErrors": [],
   "issues": [
-    {
-      "route": "/",
-      "kind": "http_404",
-      "detail": "http://127.0.0.1:3000/demo-videos/payroll-tutorial-desktop.mp4"
-    },
-    {
-      "route": "/global-tax-compliance",
-      "kind": "blank",
-      "detail": "len=0"
-    },
     {
       "route": "/supplier-returns",
       "kind": "console",
@@ -128,22 +118,22 @@
       "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
     },
     {
-      "route": "/settings",
+      "route": "/billing",
       "kind": "console",
       "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
     },
     {
-      "route": "/settings",
+      "route": "/billing",
       "kind": "console",
       "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
     },
     {
-      "route": "/settings",
+      "route": "/billing",
       "kind": "console",
       "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
     },
     {
-      "route": "/settings",
+      "route": "/billing",
       "kind": "console",
       "detail": "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector"
     },

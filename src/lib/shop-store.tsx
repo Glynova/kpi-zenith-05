@@ -16,9 +16,13 @@ import { supabase } from "@/integrations/supabase/client";
 import { db, callRpc, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
+  executeWithMissingColumnFallback,
+  isMissingSchemaColumnError,
   isMissingSchemaTableError,
   isMissingZReadingRegisterColumnError,
   MISSING_COMPLIANCE_TABLE_WARNING,
+  OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+  PRODUCTS_MIGRATION_MESSAGE,
   REGISTER_OVERRIDE_MIGRATION_MESSAGE,
 } from "@/lib/schema-cache-fallback";
 import { createAndCompletePosSale, orderTotals } from "@/lib/sales";
@@ -6465,35 +6469,43 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                   : p.imageUrl
                     ? String(p.imageUrl)
                     : null;
-                const { error } = await db.from("products").insert({
-                  id: localId,
-                  business_id: bizId,
-                  name: String(p.name ?? record.title).trim(),
-                  sku: p.sku ? String(p.sku) : `ITM-${localId.slice(0, 8).toUpperCase()}`,
-                  category_id: catId,
-                  unit: String(p.sellBy ?? "pc"),
-                  selling_price: Math.max(0, Number(p.price ?? 0)),
-                  cost_price: Math.max(0, Number(p.cost ?? 0)),
-                  average_cost: Math.max(0, Number(p.cost ?? 0)),
-                  reorder_level: Math.max(0, Number(p.lowStockAlert ?? 0)),
-                  min_stock: Math.max(0, Number(p.lowStockAlert ?? 0)),
-                  barcode: p.barcode ? String(p.barcode).trim() || null : null,
-                  track_serial: !!p.trackSerials,
-                  track_stock: true,
-                  tax_rate: Number(p.taxRate ?? 0),
-                  default_tax_type: String(p.defaultTaxType ?? "VAT"),
-                  is_sellable: p.isIngredientOnly ? false : p.sellOnline !== false,
-                  is_purchasable: true,
-                  inventory_model: p.isIngredientOnly ? "raw_material" : "stocked_item",
-                  product_type: "standard",
-                  item_type: "product",
-                  item_subtype: "standard_product",
-                  consumption_mode: "on_sale",
-                  default_location_id: warehouseId,
-                  status: "active",
-                  ...(imagePath ? { image_url: imagePath, image_urls: [imagePath] } : {}),
-                });
-                const isDup = Boolean(error && /duplicate key/i.test(error.message));
+                const { error } = await executeWithMissingColumnFallback(
+                  {
+                    id: localId,
+                    business_id: bizId,
+                    name: String(p.name ?? record.title).trim(),
+                    sku: p.sku ? String(p.sku) : `ITM-${localId.slice(0, 8).toUpperCase()}`,
+                    category_id: catId,
+                    unit: String(p.sellBy ?? "pc"),
+                    selling_price: Math.max(0, Number(p.price ?? 0)),
+                    cost_price: Math.max(0, Number(p.cost ?? 0)),
+                    average_cost: Math.max(0, Number(p.cost ?? 0)),
+                    reorder_level: Math.max(0, Number(p.lowStockAlert ?? 0)),
+                    min_stock: Math.max(0, Number(p.lowStockAlert ?? 0)),
+                    barcode: p.barcode ? String(p.barcode).trim() || null : null,
+                    track_serial: !!p.trackSerials,
+                    track_stock: true,
+                    tax_rate: Number(p.taxRate ?? 0),
+                    default_tax_type: String(p.defaultTaxType ?? "VAT"),
+                    is_sellable: p.isIngredientOnly ? false : p.sellOnline !== false,
+                    is_purchasable: true,
+                    inventory_model: p.isIngredientOnly ? "raw_material" : "stocked_item",
+                    product_type: "standard",
+                    item_type: "product",
+                    item_subtype: "standard_product",
+                    consumption_mode: "on_sale",
+                    default_location_id: warehouseId,
+                    status: "active",
+                    ...(imagePath ? { image_url: imagePath, image_urls: [imagePath] } : {}),
+                  },
+                  (nextPayload) => db.from("products").insert(nextPayload),
+                  {
+                    allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+                    maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+                  },
+                );
+                const errMsg = error ? extractErrorMessage(error) : "";
+                const isDup = Boolean(error && /duplicate key/i.test(errMsg));
                 if (error && !isDup) throw error;
                 idMap.set(localId, localId);
                 const stock = Math.max(0, Number(p.stock ?? 0));
@@ -6584,34 +6596,44 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                   const cost = Math.max(0, Number(entry.cost ?? 0));
                   const stock = Math.max(0, Number(entry.stock ?? 0));
                   const lowAlert = Math.max(0, Number(entry.lowStockAlert ?? 0));
-                  const { error: prodErr } = await db.from("products").insert({
-                    id: localId,
-                    business_id: bizId,
-                    name: String(entry.name ?? "Item").trim(),
-                    sku: entry.sku ? String(entry.sku) : `ITM-${localId.slice(0, 8).toUpperCase()}`,
-                    barcode: entry.barcode ? String(entry.barcode).trim() || null : null,
-                    category_id: catId,
-                    unit: String(entry.sellBy ?? "pc"),
-                    selling_price: price,
-                    cost_price: cost,
-                    average_cost: cost,
-                    reorder_level: lowAlert,
-                    min_stock: lowAlert,
-                    track_stock: true,
-                    tax_rate: Number(entry.taxRate ?? p.taxRate ?? 0),
-                    default_tax_type: String(entry.defaultTaxType ?? p.defaultTaxType ?? "VAT"),
-                    negative_stock_mode: "inherit",
-                    inventory_model: "stocked_item",
-                    product_type: "standard",
-                    item_type: "product",
-                    item_subtype: "standard_product",
-                    consumption_mode: "on_sale",
-                    default_location_id: warehouseId,
-                    is_sellable: true,
-                    is_purchasable: true,
-                    status: "active",
-                  });
-                  const isDup = Boolean(prodErr && /duplicate key/i.test(prodErr.message));
+                  const { error: prodErr } = await executeWithMissingColumnFallback(
+                    {
+                      id: localId,
+                      business_id: bizId,
+                      name: String(entry.name ?? "Item").trim(),
+                      sku: entry.sku
+                        ? String(entry.sku)
+                        : `ITM-${localId.slice(0, 8).toUpperCase()}`,
+                      barcode: entry.barcode ? String(entry.barcode).trim() || null : null,
+                      category_id: catId,
+                      unit: String(entry.sellBy ?? "pc"),
+                      selling_price: price,
+                      cost_price: cost,
+                      average_cost: cost,
+                      reorder_level: lowAlert,
+                      min_stock: lowAlert,
+                      track_stock: true,
+                      tax_rate: Number(entry.taxRate ?? p.taxRate ?? 0),
+                      default_tax_type: String(entry.defaultTaxType ?? p.defaultTaxType ?? "VAT"),
+                      negative_stock_mode: "inherit",
+                      inventory_model: "stocked_item",
+                      product_type: "standard",
+                      item_type: "product",
+                      item_subtype: "standard_product",
+                      consumption_mode: "on_sale",
+                      default_location_id: warehouseId,
+                      is_sellable: true,
+                      is_purchasable: true,
+                      status: "active",
+                    },
+                    (nextPayload) => db.from("products").insert(nextPayload),
+                    {
+                      allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+                      maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+                    },
+                  );
+                  const prodErrMsg = prodErr ? extractErrorMessage(prodErr) : "";
+                  const isDup = Boolean(prodErr && /duplicate key/i.test(prodErrMsg));
                   if (prodErr && !isDup) throw prodErr;
                   idMap.set(localId, localId);
                   if (stock > 0 && !isDup) {
@@ -6659,11 +6681,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                   if (patch.trackSerials) dbPatch.track_stock = true;
                 }
                 if (Object.keys(dbPatch).length > 0) {
-                  const { error } = await db
-                    .from("products")
-                    .update(dbPatch)
-                    .eq("id", itemId)
-                    .eq("business_id", bizId);
+                  const { error } = await executeWithMissingColumnFallback(
+                    dbPatch,
+                    (nextPayload) =>
+                      db
+                        .from("products")
+                        .update(nextPayload)
+                        .eq("id", itemId)
+                        .eq("business_id", bizId),
+                    {
+                      allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+                      maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+                    },
+                  );
                   if (error) throw error;
                 }
                 if (patch.stock !== undefined) {
@@ -7973,9 +8003,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             destVatType === "non-vat" ||
             (!destVatType && !state.vatRegistered));
 
-        const { data: createdProd, error: prodErr } = await db
-          .from("products")
-          .insert({
+        const { data: createdProdRaw, error: prodErr } = await executeWithMissingColumnFallback(
+          {
             business_id: toBusinessId,
             name: matchName || "Transferred item",
             sku: matchSku || `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
@@ -7992,9 +8021,14 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             status: "active",
             is_sellable: true,
             is_purchasable: true,
-          })
-          .select("id")
-          .single();
+          },
+          (nextPayload) => db.from("products").insert(nextPayload).select("id").single(),
+          {
+            allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+            maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+          },
+        );
+        const createdProd = createdProdRaw as { id?: string } | null | undefined;
         if (prodErr || !createdProd?.id) {
           throw prodErr ?? new Error("Could not match item in destination business.");
         }
@@ -8172,9 +8206,8 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               state.businessId!,
               state.activeWarehouseId ?? state.defaultWarehouseId,
             );
-            const { data: prod, error } = await db
-              .from("products")
-              .insert({
+            const { data: prod, error } = await executeWithMissingColumnFallback(
+              {
                 id: itemId,
                 business_id: state.businessId,
                 name: cleanName,
@@ -8203,9 +8236,13 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
                 ...(cleanImagePath
                   ? { image_url: cleanImagePath, image_urls: [cleanImagePath] }
                   : {}),
-              })
-              .select("id")
-              .single();
+              },
+              (nextPayload) => db.from("products").insert(nextPayload).select("id").single(),
+              {
+                allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+                maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+              },
+            );
             if (error) throw error;
 
             if (input.stock > 0 && prod?.id) {
@@ -8593,10 +8630,29 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
             };
           });
 
-          const { data: insertedProds, error: prodErr } = await db
-            .from("products")
-            .insert(prepared.map((p) => p.payload))
-            .select("id");
+          const { data: insertedProds, error: prodErr } =
+            prepared.length > 0
+              ? await executeWithMissingColumnFallback(
+                  prepared[0].payload,
+                  (templatePayload) => {
+                    const allowedKeys = Object.keys(templatePayload);
+                    const batchRows = prepared.map((p) => {
+                      const row: Record<string, unknown> = {};
+                      for (const key of allowedKeys) {
+                        if (Object.prototype.hasOwnProperty.call(p.payload, key)) {
+                          row[key] = (p.payload as Record<string, unknown>)[key];
+                        }
+                      }
+                      return row;
+                    });
+                    return db.from("products").insert(batchRows).select("id");
+                  },
+                  {
+                    allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+                    maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+                  },
+                )
+              : { data: [], error: null };
 
           const openingMovements: Record<string, any>[] = [];
 
@@ -8629,15 +8685,22 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           } else {
             // Chunk fallback: isolate any failing row without blocking valid rows
             for (const entry of prepared) {
-              const { data: singleProd, error: singleErr } = await db
-                .from("products")
-                .insert(entry.payload)
-                .select("id")
-                .single();
+              const { data: singleProdRaw, error: singleErr } =
+                await executeWithMissingColumnFallback(
+                  entry.payload,
+                  (nextPayload) => db.from("products").insert(nextPayload).select("id").single(),
+                  {
+                    allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+                    maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+                  },
+                );
+              const singleProd = singleProdRaw as { id?: string } | null | undefined;
               if (singleErr || !singleProd?.id) {
                 failedCount += 1;
                 if (errors.length < 10) {
-                  errors.push(`${entry.payload.name}: ${singleErr?.message ?? "insert failed"}`);
+                  errors.push(
+                    `${entry.payload.name}: ${singleErr ? extractErrorMessage(singleErr) : "insert failed"}`,
+                  );
                 }
                 continue;
               }
@@ -8821,11 +8884,19 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               if (patch.trackSerials) dbPatch.track_stock = true;
             }
             if (Object.keys(dbPatch).length > 0) {
-              const { error } = await db
-                .from("products")
-                .update(dbPatch)
-                .eq("id", itemId)
-                .eq("business_id", state.businessId);
+              const { error } = await executeWithMissingColumnFallback(
+                dbPatch,
+                (nextPayload) =>
+                  db
+                    .from("products")
+                    .update(nextPayload)
+                    .eq("id", itemId)
+                    .eq("business_id", state.businessId),
+                {
+                  allowedColumnsToStrip: OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
+                  maxRetries: OPTIONAL_PRODUCT_SCHEMA_COLUMNS.length,
+                },
+              );
               if (error) throw error;
             }
             if (patch.stock !== undefined && state.businessId) {
@@ -14482,7 +14553,12 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         })
         .eq("id", productId)
         .eq("business_id", state.businessId);
-      if (prodErr) throw prodErr;
+      if (prodErr) {
+        if (isMissingSchemaColumnError(prodErr)) {
+          throw new Error(PRODUCTS_MIGRATION_MESSAGE);
+        }
+        throw prodErr;
+      }
 
       if (evaluated.lines.length > 0) {
         await callRpc("recalc_made_from_cost", { _product_id: productId });

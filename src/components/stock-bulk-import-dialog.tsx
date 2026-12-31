@@ -310,9 +310,14 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-5xl">
-        <DialogHeader>
-          <DialogTitle className="font-display text-xl font-bold text-foreground">
+      <DialogContent
+        className={cn(
+          "flex max-h-[88dvh] flex-col gap-3 overflow-hidden sm:w-[calc(100vw-2rem)] sm:p-5",
+          phase === "preview" ? "sm:max-w-6xl" : "sm:max-w-2xl",
+        )}
+      >
+        <DialogHeader className="shrink-0">
+          <DialogTitle className="font-display text-lg font-bold text-foreground sm:text-xl">
             Bulk import product list
           </DialogTitle>
         </DialogHeader>
@@ -325,7 +330,9 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
           onChange={(e) => handleFileSelected(e.target.files?.[0])}
         />
 
-        <ReadOnlyUpgradeNotice actionLabel="import products" />
+        <div className="shrink-0 empty:hidden">
+          <ReadOnlyUpgradeNotice actionLabel="import products" />
+        </div>
 
         {phase === "pick" && (
           <div className="space-y-4">
@@ -391,55 +398,54 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
         )}
 
         {phase === "preview" && parsedFile && (
-          <div className="space-y-3">
-            {/* File metadata summary & worksheet picker */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 text-xs text-muted-foreground">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <FileSpreadsheet className="size-4 shrink-0 text-primary" />
-                <span className="max-w-[220px] truncate font-semibold text-foreground">
-                  {parsedFile.fileName}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {parsedFile.fileKind === "excel"
-                    ? `Excel (${parsedFile.sheets.length} ${parsedFile.sheets.length === 1 ? "sheet" : "sheets"})`
-                    : formatDelimiterLabel(parsedFile.delimiter)}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums font-semibold text-foreground">
-                  {validRowsCount.toLocaleString()} ready
-                </span>
-                {importMeta.skippedEmptyNameCount > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">
-                      {importMeta.skippedEmptyNameCount.toLocaleString()} blank rows skipped
-                    </span>
-                  </>
+          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
+            {/* Pinned file metadata summary, worksheet picker & row toolbar */}
+            <div className="shrink-0 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-xs text-muted-foreground">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <FileSpreadsheet className="size-4 shrink-0 text-primary" />
+                  <span className="max-w-[260px] truncate font-semibold text-foreground">
+                    {parsedFile.fileName}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {parsedFile.fileKind === "excel"
+                      ? `Excel (${parsedFile.sheets.length} ${parsedFile.sheets.length === 1 ? "sheet" : "sheets"})`
+                      : formatDelimiterLabel(parsedFile.delimiter)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums font-semibold text-foreground">
+                    {validRowsCount.toLocaleString()} ready
+                  </span>
+                  {importMeta.skippedEmptyNameCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        {importMeta.skippedEmptyNameCount.toLocaleString()} blank rows skipped
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {parsedFile.sheets.length > 1 && (
+                  <Select
+                    value={String(sheetIndex)}
+                    onValueChange={(val) => applySheetDefaults(parsedFile, Number(val))}
+                  >
+                    <SelectTrigger className="h-8 w-44 text-xs">
+                      <SelectValue placeholder="Worksheet" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {parsedFile.sheets.map((s, idx) => (
+                        <SelectItem key={s.name} value={String(idx)}>
+                          {s.name} ({s.rows.length.toLocaleString()})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
               </div>
 
-              {parsedFile.sheets.length > 1 && (
-                <Select
-                  value={String(sheetIndex)}
-                  onValueChange={(val) => applySheetDefaults(parsedFile, Number(val))}
-                >
-                  <SelectTrigger className="h-8 w-44 text-xs">
-                    <SelectValue placeholder="Worksheet" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {parsedFile.sheets.map((s, idx) => (
-                      <SelectItem key={s.name} value={String(idx)}>
-                        {s.name} ({s.rows.length.toLocaleString()})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-
-            {/* Full editable preview table */}
-            <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-muted-foreground">
                   Imported products (
@@ -455,158 +461,173 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                   disabled={isReadOnly}
                   title={readOnlyTitle}
                   onClick={addBlankRow}
-                  className="h-8 shrink-0 gap-1 px-2.5 text-xs"
+                  className="h-7 shrink-0 gap-1 px-2.5 text-xs"
                 >
                   <Plus className="size-3.5" />
                   Add row
                 </Button>
               </div>
+            </div>
 
-              {editableRows.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border bg-muted/25 px-4 py-8 text-center text-xs text-muted-foreground">
-                  No products in the list. Add a row or choose another file.
-                </div>
-              ) : (
-                <div className="max-h-[52vh] overflow-auto rounded-xl border border-border">
-                  <table className="w-full min-w-[780px] text-left text-xs">
-                    <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-muted-foreground backdrop-blur-xs">
-                      <tr>
-                        <th className="w-10 px-2.5 py-2.5 text-center font-semibold">#</th>
-                        <th className="min-w-[180px] px-2 py-2.5 font-semibold">Product Name</th>
-                        <th className="min-w-[120px] px-2 py-2.5 font-semibold">Category</th>
-                        <th className="w-24 px-2 py-2.5 text-right font-semibold">Price</th>
-                        <th className="w-24 px-2 py-2.5 text-right font-semibold">Cost</th>
-                        <th className="w-24 px-2 py-2.5 text-right font-semibold">Stock</th>
-                        <th className="w-20 px-2 py-2.5 font-semibold">Unit</th>
-                        <th className="w-32 px-2 py-2.5 font-semibold">SKU</th>
-                        <th className="w-10 px-2 py-2.5 text-center font-semibold">
-                          <span className="sr-only">Remove row</span>
-                        </th>
+            {/* Flexible scrollable preview table — all 9 columns fit cleanly on desktop */}
+            {editableRows.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border bg-muted/25 px-4 py-8 text-center text-xs text-muted-foreground">
+                No products in the list. Add a row or choose another file.
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border">
+                <table className="w-full min-w-[680px] table-fixed text-left text-xs md:min-w-0">
+                  <colgroup>
+                    <col className="w-8" />
+                    <col />
+                    <col className="w-[116px] lg:w-40" />
+                    <col className="w-[68px] lg:w-24" />
+                    <col className="w-[68px] lg:w-24" />
+                    <col className="w-[60px] lg:w-20" />
+                    <col className="w-[54px] lg:w-[72px]" />
+                    <col className="w-[100px] lg:w-36" />
+                    <col className="w-8" />
+                  </colgroup>
+                  <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-muted-foreground backdrop-blur-xs">
+                    <tr>
+                      <th className="px-1 py-2 text-center font-semibold">#</th>
+                      <th className="px-1.5 py-2 font-semibold">Product Name</th>
+                      <th className="px-1.5 py-2 font-semibold">Category</th>
+                      <th className="px-1.5 py-2 text-right font-semibold">Price</th>
+                      <th className="px-1.5 py-2 text-right font-semibold">Cost</th>
+                      <th className="px-1.5 py-2 text-right font-semibold">Stock</th>
+                      <th className="px-1.5 py-2 font-semibold">Unit</th>
+                      <th className="px-1.5 py-2 font-semibold">SKU</th>
+                      <th className="px-1 py-2 text-center font-semibold">
+                        <span className="sr-only">Remove row</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border bg-card">
+                    {editableRows.map((row, idx) => (
+                      <tr key={row._rowKey} className="hover:bg-muted/25">
+                        <td className="px-1 py-1 text-center tabular-nums text-xs text-muted-foreground">
+                          {idx + 1}
+                        </td>
+                        <td className="px-1.5 py-1">
+                          <input
+                            type="text"
+                            value={row.name}
+                            onChange={(e) => updateRow(row._rowKey, { name: e.target.value })}
+                            placeholder="Product name"
+                            aria-label={`Product name row ${idx + 1}`}
+                            className={cn(
+                              "h-8 w-full min-w-0 rounded-lg border bg-background px-2 text-xs font-semibold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary",
+                              row.name.trim() === "" ? "border-destructive/60" : "border-border",
+                            )}
+                          />
+                        </td>
+                        <td className="px-1.5 py-1">
+                          <input
+                            type="text"
+                            value={row.categoryName}
+                            onChange={(e) =>
+                              updateRow(row._rowKey, { categoryName: e.target.value })
+                            }
+                            placeholder="General"
+                            aria-label={`Category row ${idx + 1}`}
+                            className="h-8 w-full min-w-0 rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={row.price === 0 ? "" : row.price}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const next = raw === "" ? 0 : Math.max(0, Number(raw));
+                              updateRow(row._rowKey, {
+                                price: Number.isFinite(next) ? next : 0,
+                              });
+                            }}
+                            placeholder="0"
+                            aria-label={`Price row ${idx + 1}`}
+                            className="h-8 w-full min-w-0 rounded-lg border border-border bg-background px-1.5 text-right text-xs tabular-nums text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={row.cost === 0 ? "" : row.cost}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const next = raw === "" ? 0 : Math.max(0, Number(raw));
+                              updateRow(row._rowKey, {
+                                cost: Number.isFinite(next) ? next : 0,
+                              });
+                            }}
+                            placeholder="0"
+                            aria-label={`Cost row ${idx + 1}`}
+                            className="h-8 w-full min-w-0 rounded-lg border border-border bg-background px-1.5 text-right text-xs tabular-nums text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={row.stock === 0 ? "" : row.stock}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const next = raw === "" ? 0 : Math.max(0, Number(raw));
+                              updateRow(row._rowKey, {
+                                stock: Number.isFinite(next) ? next : 0,
+                              });
+                            }}
+                            placeholder="0"
+                            aria-label={`Stock row ${idx + 1}`}
+                            className="h-8 w-full min-w-0 rounded-lg border border-border bg-background px-1.5 text-right text-xs tabular-nums text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1">
+                          <input
+                            type="text"
+                            value={row.sellBy}
+                            onChange={(e) => updateRow(row._rowKey, { sellBy: e.target.value })}
+                            placeholder="pc"
+                            aria-label={`Unit row ${idx + 1}`}
+                            className="h-8 w-full min-w-0 rounded-lg border border-border bg-background px-1.5 text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1">
+                          <input
+                            type="text"
+                            value={row.sku}
+                            onChange={(e) => updateRow(row._rowKey, { sku: e.target.value })}
+                            placeholder="Auto"
+                            aria-label={`SKU row ${idx + 1}`}
+                            className="h-8 w-full min-w-0 rounded-lg border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                        </td>
+                        <td className="px-1 py-1 text-center">
+                          <button
+                            type="button"
+                            onClick={() => removeRow(row._rowKey)}
+                            aria-label={`Remove row ${idx + 1}`}
+                            title="Remove row"
+                            className="mx-auto grid size-7 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border bg-card">
-                      {editableRows.map((row, idx) => (
-                        <tr key={row._rowKey} className="hover:bg-muted/25">
-                          <td className="px-2.5 py-1.5 text-center tabular-nums text-xs text-muted-foreground">
-                            {idx + 1}
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="text"
-                              value={row.name}
-                              onChange={(e) => updateRow(row._rowKey, { name: e.target.value })}
-                              placeholder="Product name"
-                              aria-label={`Product name row ${idx + 1}`}
-                              className={cn(
-                                "h-8 w-full rounded-lg border bg-background px-2 text-xs font-semibold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary",
-                                row.name.trim() === "" ? "border-destructive/60" : "border-border",
-                              )}
-                            />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="text"
-                              value={row.categoryName}
-                              onChange={(e) =>
-                                updateRow(row._rowKey, { categoryName: e.target.value })
-                              }
-                              placeholder="General"
-                              aria-label={`Category row ${idx + 1}`}
-                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={row.price === 0 ? "" : row.price}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const next = raw === "" ? 0 : Math.max(0, Number(raw));
-                                updateRow(row._rowKey, {
-                                  price: Number.isFinite(next) ? next : 0,
-                                });
-                              }}
-                              placeholder="0"
-                              aria-label={`Price row ${idx + 1}`}
-                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-right text-xs tabular-nums text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={row.cost === 0 ? "" : row.cost}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const next = raw === "" ? 0 : Math.max(0, Number(raw));
-                                updateRow(row._rowKey, {
-                                  cost: Number.isFinite(next) ? next : 0,
-                                });
-                              }}
-                              placeholder="0"
-                              aria-label={`Cost row ${idx + 1}`}
-                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-right text-xs tabular-nums text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={row.stock === 0 ? "" : row.stock}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const next = raw === "" ? 0 : Math.max(0, Number(raw));
-                                updateRow(row._rowKey, {
-                                  stock: Number.isFinite(next) ? next : 0,
-                                });
-                              }}
-                              placeholder="0"
-                              aria-label={`Stock row ${idx + 1}`}
-                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-right text-xs tabular-nums text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="text"
-                              value={row.sellBy}
-                              onChange={(e) => updateRow(row._rowKey, { sellBy: e.target.value })}
-                              placeholder="pc"
-                              aria-label={`Unit row ${idx + 1}`}
-                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="text"
-                              value={row.sku}
-                              onChange={(e) => updateRow(row._rowKey, { sku: e.target.value })}
-                              placeholder="Auto"
-                              aria-label={`SKU row ${idx + 1}`}
-                              className="h-8 w-full rounded-lg border border-border bg-background px-2 font-mono text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
-                            />
-                          </td>
-                          <td className="px-2 py-1.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() => removeRow(row._rowKey)}
-                              aria-label={`Remove row ${idx + 1}`}
-                              title="Remove row"
-                              className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
+            {/* Pinned footer */}
+            <div className="shrink-0 space-y-2 border-t border-border pt-2.5">
               {(importMeta.autoSkuCount > 0 || importMeta.duplicateSkuAdjustedCount > 0) && (
                 <span className="block text-xs text-muted-foreground tabular-nums">
                   {importMeta.autoSkuCount > 0
@@ -617,27 +638,27 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
                     : ""}
                 </span>
               )}
-            </div>
 
-            <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={resetAll}
-                className="whitespace-nowrap"
-              >
-                Choose another file
-              </Button>
-              <Button
-                type="button"
-                disabled={isReadOnly || validRowsCount === 0}
-                title={readOnlyTitle}
-                onClick={handleStartImport}
-                className="whitespace-nowrap"
-              >
-                Import {validRowsCount.toLocaleString()} {validRowsCount === 1 ? "item" : "items"}
-              </Button>
-            </DialogFooter>
+              <DialogFooter className="gap-2 pt-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={resetAll}
+                  className="whitespace-nowrap"
+                >
+                  Choose another file
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isReadOnly || validRowsCount === 0}
+                  title={readOnlyTitle}
+                  onClick={handleStartImport}
+                  className="whitespace-nowrap"
+                >
+                  Import {validRowsCount.toLocaleString()} {validRowsCount === 1 ? "item" : "items"}
+                </Button>
+              </DialogFooter>
+            </div>
           </div>
         )}
 
@@ -663,8 +684,8 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
         )}
 
         {phase === "done" && summary && (
-          <div className="space-y-4">
-            <div className="flex items-start gap-3 rounded-2xl border border-border bg-muted/30 p-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+            <div className="shrink-0 flex items-start gap-3 rounded-2xl border border-border bg-muted/30 p-4">
               <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <div className="space-y-1 text-sm">
                 <h3 className="font-display font-bold text-foreground tabular-nums">
@@ -693,7 +714,7 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
             </div>
 
             {summary.errors.length > 0 && (
-              <div className="space-y-1 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+              <div className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                 <span className="block font-semibold tabular-nums">
                   {summary.failedCount.toLocaleString()} rows failed:
                 </span>
@@ -705,7 +726,7 @@ export function StockBulkImportDialog({ open, onOpenChange }: BulkImportDialogPr
               </div>
             )}
 
-            <DialogFooter className="gap-2 pt-2">
+            <DialogFooter className="shrink-0 gap-2 border-t border-border pt-2.5">
               <Button
                 type="button"
                 variant="outline"

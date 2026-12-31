@@ -1,4 +1,11 @@
-import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Suspense } from "react";
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  useRouterState,
+  type ErrorComponentProps,
+} from "@tanstack/react-router";
 import {
   Shield,
   ShieldCheck,
@@ -20,6 +27,7 @@ import {
 } from "lucide-react";
 import { BrandIdentity } from "@/components/brand-logo";
 import { NotFoundView } from "@/components/not-found-view";
+import { RouteErrorFallback } from "@/components/route-error-fallback";
 import { ShopLoadingState, StatusPill } from "@/components/shop-ui";
 import { PLATFORM_ADMIN_ROLE_META } from "@/lib/admin-roles";
 import { ADMIN_ROBOTS_META } from "@/lib/admin-route-security";
@@ -27,11 +35,20 @@ import { useTheme } from "@/lib/theme";
 import { useAdminSession } from "@/lib/use-admin-session";
 import { cn } from "@/lib/utils";
 
+function AdminError(props: ErrorComponentProps) {
+  return (
+    <div className="min-h-screen bg-background px-4 py-12 text-foreground">
+      <RouteErrorFallback {...props} homeTo="/admin" homeLabel="Admin overview" />
+    </div>
+  );
+}
+
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
     meta: [{ title: "Daraven" }, ...ADMIN_ROBOTS_META.map((m) => ({ ...m }))],
   }),
   component: AdminLayout,
+  errorComponent: AdminError,
 });
 
 const ADMIN_LINKS = [
@@ -246,7 +263,9 @@ function AdminLayout() {
           </div>
         )}
 
-        <Outlet />
+        <Suspense fallback={<ShopLoadingState label="Loading admin page..." />}>
+          <Outlet />
+        </Suspense>
       </div>
     </div>
   );
