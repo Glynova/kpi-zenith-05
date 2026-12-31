@@ -4,6 +4,10 @@ import { resolveOrSeedAllAccessPlan } from "@/lib/billing.server";
 import { defaultsForType, DEFAULT_SETTINGS } from "@/lib/business-config";
 import { ensureDefaultLegalEntityFromBusiness } from "@/lib/payroll-entity-autosync";
 import {
+  isMissingSchemaTableError,
+  MISSING_COMPLIANCE_TABLE_WARNING,
+} from "@/lib/schema-cache-fallback";
+import {
   deriveOnboardingTaxSummary,
   extractErrorMessage,
   insertBusinessMinimalWithMembership,
@@ -227,7 +231,8 @@ export async function performServerShopSetup(
   input: ServerShopSetupInput,
   userClient?: Admin,
   options?: { allowAdminOverride?: boolean },
-): Promise<{ businessId: string; createdNew: boolean }> {
+): Promise<{ businessId: string; createdNew: boolean; warnings?: string[] }> {
+  const warnings: string[] = [];
   const cleanName = input.shopName.trim();
   if (!cleanName) throw new Error("Enter your shop name.");
   const cleanCountry = input.country.trim().toUpperCase();
@@ -373,7 +378,11 @@ export async function performServerShopSetup(
     { onConflict: "business_id" },
   );
   if (compErr) {
-    throw new Error(extractErrorMessage(compErr, "Could not save shop compliance settings."));
+    if (isMissingSchemaTableError(compErr, "business_compliance")) {
+      warnings.push(MISSING_COMPLIANCE_TABLE_WARNING);
+    } else {
+      throw new Error(extractErrorMessage(compErr, "Could not save shop compliance settings."));
+    }
   }
 
   await ensureReferenceTaxPacks(admin);
@@ -455,5 +464,9 @@ export async function performServerShopSetup(
     }
   }
 
-  return { businessId: bizId, createdNew };
+  return {
+    businessId: bizId,
+    createdNew,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
 }

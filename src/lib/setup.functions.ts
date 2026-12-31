@@ -34,7 +34,13 @@ const shopSetupSchema = z.object({
 });
 
 export type CompleteShopSetupServerResult =
-  | { ok: true; useClientFallback: false; businessId: string; createdNew: boolean }
+  | {
+      ok: true;
+      useClientFallback: false;
+      businessId: string;
+      createdNew: boolean;
+      warnings?: string[];
+    }
   | { ok: false; useClientFallback: true };
 
 /**
@@ -104,5 +110,6 @@ export const completeShopSetup = createServerFn({ method: "POST" })
       useClientFallback: false,
       businessId: result.businessId,
       createdNew: result.createdNew,
+      ...(result.warnings?.length ? { warnings: result.warnings } : {}),
     };
   });

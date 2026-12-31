@@ -150,7 +150,7 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
 
     setSaving(true);
     try {
-      await completeOnboardingSetup({
+      const setupResult = await completeOnboardingSetup({
         businessType,
         shopName: shopName.trim(),
         country: selectedCountry.code,
@@ -167,15 +167,19 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
         taxStatus === "vat_registered" ||
         taxStatus === "gst_registered" ||
         taxStatus === "sales_tax_registered";
-      toast.success(
-        isNewBusiness
-          ? needsTinLater
-            ? "New business created! Add your Tax ID (TIN) anytime in Settings > Tax."
-            : "New business created! Take a quick tour of your workspace."
-          : needsTinLater
-            ? "Your shop is set up! Add your Tax ID (TIN) anytime in Settings > Tax."
-            : "Your shop is set up! Take a quick tour of your workspace.",
-      );
+      if (setupResult?.warnings?.length) {
+        toast.warning(setupResult.warnings[0]);
+      } else {
+        toast.success(
+          isNewBusiness
+            ? needsTinLater
+              ? "New business created! Add your Tax ID (TIN) anytime in Settings > Tax."
+              : "New business created! Take a quick tour of your workspace."
+            : needsTinLater
+              ? "Your shop is set up! Add your Tax ID (TIN) anytime in Settings > Tax."
+              : "Your shop is set up! Take a quick tour of your workspace.",
+        );
+      }
       navigate({ to: "/tour", replace: true });
     } catch (err) {
       toast.error(extractErrorMessage(err, "Could not save shop setup."));

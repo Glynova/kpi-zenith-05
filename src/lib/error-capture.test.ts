@@ -35,7 +35,19 @@ describe("isRequestAbortError", () => {
   });
 
   it("does not record aborted errors in consumeLastCapturedError", () => {
-    console.error(new Error("aborted", { cause: new Error("aborted") }));
+    const h3Abort = Object.assign(new Error("aborted", { cause: new Error("aborted") }), {
+      unhandled: true,
+    });
+    console.error(h3Abort);
+    console.error("[server] Request failed:", h3Abort);
     expect(consumeLastCapturedError()).toBeUndefined();
+  });
+
+  it("recognizes h3-style unhandled abort errors", () => {
+    const h3Abort = Object.assign(new Error("aborted", { cause: new Error("aborted") }), {
+      status: 500,
+      unhandled: true,
+    });
+    expect(isRequestAbortError(h3Abort)).toBe(true);
   });
 });

@@ -12,6 +12,10 @@ import type { CountryPackConfig } from "./types";
 import { TAX_TABLES } from "./service";
 
 import { readServerEnv } from "@/lib/env";
+import {
+  isMissingSchemaTableError,
+  MISSING_ADMIN_TABLE_WARNING,
+} from "@/lib/schema-cache-fallback";
 
 export type AdminCountryPackSummary = {
   countryCode: string;
@@ -61,7 +65,12 @@ async function verifyPlatformAdminMembership(
     .eq("user_id", context.userId)
     .eq("status", "active")
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (isMissingSchemaTableError(error, "platform_admins")) {
+      throw new Error(MISSING_ADMIN_TABLE_WARNING);
+    }
+    throw new Error(error.message);
+  }
   if (!data) throw new Error("Forbidden");
 
   const hasAdminCreds = Boolean(
@@ -122,24 +131,45 @@ export const adminGetCountryPacks = createServerFn({ method: "GET" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = supabaseAdmin as any;
-    const [{ data: packs }, { data: regimes }, { data: rules }, { data: wht }, { data: hosted }] =
-      await Promise.all([
-        admin.from(TAX_TABLES.countryPackConfigs).select("*").order("country_code"),
-        admin.from(TAX_TABLES.taxRegimes).select("*").order("country_code"),
-        admin.from(TAX_TABLES.taxRules).select("*").order("code"),
-        admin.from(TAX_TABLES.withholdingCategories).select("*").order("atc_code"),
+    const safeRows = async (query: PromiseLike<{ data: any[] | null; error: any }>) => {
+      try {
+        const res = await query;
+        if (res.error && isMissingSchemaTableError(res.error)) return [];
+        return res.data ?? [];
+      } catch (err) {
+        if (isMissingSchemaTableError(err)) return [];
+        throw err;
+      }
+    };
+    const safeSingle = async (query: PromiseLike<{ data: any | null; error: any }>) => {
+      try {
+        const res = await query;
+        if (res.error && isMissingSchemaTableError(res.error)) return null;
+        return res.data ?? null;
+      } catch (err) {
+        if (isMissingSchemaTableError(err)) return null;
+        throw err;
+      }
+    };
+    const [packs, regimes, rules, wht, hosted] = await Promise.all([
+      safeRows(admin.from(TAX_TABLES.countryPackConfigs).select("*").order("country_code")),
+      safeRows(admin.from(TAX_TABLES.taxRegimes).select("*").order("country_code")),
+      safeRows(admin.from(TAX_TABLES.taxRules).select("*").order("code")),
+      safeRows(admin.from(TAX_TABLES.withholdingCategories).select("*").order("atc_code")),
+      safeSingle(
         admin
           .from("platform_settings")
           .select("value")
           .eq("key", "rmc_110_2026_hosted_eis")
           .maybeSingle(),
-      ]);
+      ),
+    ]);
 
     return {
-      packs: (packs?.length ? packs : Object.values(COUNTRY_PACKS)).map(toAdminCountryPackSummary),
-      regimes: regimes?.length ? regimes : SEEDED_REGIMES,
-      rules: rules?.length ? rules : SEEDED_RULES,
-      withholdingCategories: wht?.length ? wht : SEEDED_WITHHOLDING_CATEGORIES,
+      packs: (packs.length ? packs : Object.values(COUNTRY_PACKS)).map(toAdminCountryPackSummary),
+      regimes: regimes.length ? regimes : SEEDED_REGIMES,
+      rules: rules.length ? rules : SEEDED_RULES,
+      withholdingCategories: wht.length ? wht : SEEDED_WITHHOLDING_CATEGORIES,
       hostedEis: hosted?.value ?? defaultHostedEis,
     };
   });

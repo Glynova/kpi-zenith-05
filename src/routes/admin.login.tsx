@@ -130,9 +130,10 @@ function AdminLoginPage() {
       } else {
         navigate({ to: "/admin", replace: true });
       }
-    } catch {
+    } catch (err) {
+      await supabase.auth.signOut().catch(() => {});
       setLoading(false);
-      toast.error("Could not verify admin permissions.");
+      toast.error(extractErrorMessage(err, "Could not verify admin permissions."));
     }
   }
 

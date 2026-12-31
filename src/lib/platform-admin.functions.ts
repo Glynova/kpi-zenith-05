@@ -10,6 +10,42 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {
+  isMissingSchemaTableError,
+  MISSING_ADMIN_TABLE_WARNING,
+} from "@/lib/schema-cache-fallback";
+
+async function safeAdminList<T = any>(
+  query: PromiseLike<{ data: T[] | null; error: any }>,
+): Promise<T[]> {
+  try {
+    const res = await query;
+    if (res.error) {
+      if (isMissingSchemaTableError(res.error)) return [];
+      throw new Error(res.error.message ?? "Database query failed.");
+    }
+    return (res.data ?? []) as T[];
+  } catch (err) {
+    if (isMissingSchemaTableError(err)) return [];
+    throw err;
+  }
+}
+
+async function safeAdminOne<T = any>(
+  query: PromiseLike<{ data: T | null; error: any }>,
+): Promise<T | null> {
+  try {
+    const res = await query;
+    if (res.error) {
+      if (isMissingSchemaTableError(res.error)) return null;
+      throw new Error(res.error.message ?? "Database query failed.");
+    }
+    return (res.data ?? null) as T | null;
+  } catch (err) {
+    if (isMissingSchemaTableError(err)) return null;
+    throw err;
+  }
+}
 
 async function requirePlatformAdmin(
   context: any,
@@ -21,7 +57,12 @@ async function requirePlatformAdmin(
     .eq("user_id", context.userId)
     .eq("status", "active")
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (isMissingSchemaTableError(error, "platform_admins")) {
+      throw new Error(MISSING_ADMIN_TABLE_WARNING);
+    }
+    throw new Error(error.message);
+  }
   if (!data) throw new Error("Forbidden");
   const { assertSupabaseAdminReady } = await import("@/lib/supabase-recovery.server");
   assertSupabaseAdminReady();
@@ -91,14 +132,18 @@ export const adminEvents = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [{ data: events }, { data: businesses }, { data: logs }] = await Promise.all([
-      admin
-        .from("subscription_events")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(200),
-      admin.from("businesses").select("id, name"),
-      admin.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(200),
+    const [events, businesses, logs] = await Promise.all([
+      safeAdminList(
+        admin
+          .from("subscription_events")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(200),
+      ),
+      safeAdminList(admin.from("businesses").select("id, name")),
+      safeAdminList(
+        admin.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(200),
+      ),
     ]);
     const bizMap = new Map<string, string>((businesses ?? []).map((b: any) => [b.id, b.name]));
     return {
@@ -120,29 +165,34 @@ export const adminAffiliates = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
     const { getUsdToPhpRateInfo } = await import("@/lib/fx.server");
-    const [
-      { data: applications },
-      { data: partners },
-      { data: referrals },
-      { data: commissions },
-      { data: payouts },
-      { data: settings },
-      { data: businesses },
-      fx,
-    ] = await Promise.all([
-      admin.from("affiliate_applications").select("*").order("created_at", { ascending: false }),
-      admin.from("affiliate_partners").select("*").order("created_at", { ascending: false }),
-      admin.from("affiliate_referrals").select("*"),
-      admin
-        .from("affiliate_commissions")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(500),
-      admin.from("affiliate_payouts").select("*").order("created_at", { ascending: false }),
-      admin.from("platform_settings").select("value").eq("key", "affiliate").maybeSingle(),
-      admin.from("businesses").select("id, name"),
-      getUsdToPhpRateInfo(),
-    ]);
+    const [applications, partners, referrals, commissions, payouts, settings, businesses, fx] =
+      await Promise.all([
+        safeAdminList(
+          admin
+            .from("affiliate_applications")
+            .select("*")
+            .order("created_at", { ascending: false }),
+        ),
+        safeAdminList(
+          admin.from("affiliate_partners").select("*").order("created_at", { ascending: false }),
+        ),
+        safeAdminList(admin.from("affiliate_referrals").select("*")),
+        safeAdminList(
+          admin
+            .from("affiliate_commissions")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(500),
+        ),
+        safeAdminList(
+          admin.from("affiliate_payouts").select("*").order("created_at", { ascending: false }),
+        ),
+        safeAdminOne(
+          admin.from("platform_settings").select("value").eq("key", "affiliate").maybeSingle(),
+        ),
+        safeAdminList(admin.from("businesses").select("id, name")),
+        getUsdToPhpRateInfo(),
+      ]);
 
     const {
       computeNextPayoutDate,
@@ -620,17 +670,22 @@ export const adminPromoCodes = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [{ data: codes }, { data: redemptions }, { data: partners }, headerPromoId] =
-      await Promise.all([
+    const [codes, redemptions, partners, headerPromoId] = await Promise.all([
+      safeAdminList(
         admin.from("promo_codes").select("*").order("created_at", { ascending: false }),
+      ),
+      safeAdminList(
         admin
           .from("promo_code_redemptions")
           .select("*")
           .order("created_at", { ascending: false })
           .limit(300),
+      ),
+      safeAdminList(
         admin.from("affiliate_partners").select("id, display_name, referral_code, status"),
-        readHeaderPromoId(admin),
-      ]);
+      ),
+      readHeaderPromoId(admin),
+    ]);
     const normalizedCodes = (codes ?? []).map((c: any) => ({
       ...c,
       show_in_banner: headerPromoId ? c.id === headerPromoId : Boolean(c.show_in_banner),

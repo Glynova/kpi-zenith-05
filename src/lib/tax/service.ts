@@ -2,7 +2,10 @@
 import { db, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import { getCountryEntry, resolvePackCountryCode } from "@/lib/locale-catalog";
-import { executeWithMissingColumnFallback } from "@/lib/schema-cache-fallback";
+import {
+  executeWithMissingColumnFallback,
+  isMissingSchemaTableError,
+} from "@/lib/schema-cache-fallback";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import {
   assertActiveBusinessSubscription,
@@ -1044,6 +1047,9 @@ export async function saveBusinessTaxProfileWithClient(
 
     const firstAttempt = await attemptUpsert(compliancePayload);
     if (!firstAttempt.error) return;
+    if (isMissingSchemaTableError(firstAttempt.error, "business_compliance")) {
+      return;
+    }
 
     if (
       isLegacyComplianceInvoiceTitleError(firstAttempt.error) &&

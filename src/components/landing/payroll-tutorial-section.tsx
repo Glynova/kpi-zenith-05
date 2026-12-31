@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, ExternalLink, Laptop, Smartphone, Tablet } from "lucide-react";
+import { Download, ExternalLink, Laptop, RotateCcw, Smartphone, Tablet } from "lucide-react";
 
 type PayrollVideoFormat = "desktop" | "tablet" | "mobile";
 
@@ -149,8 +149,14 @@ export function PayrollTutorialSection() {
   const [activeChapterIdx, setActiveChapterIdx] = useState(0);
   const [durationLabel, setDurationLabel] = useState(FORMAT_CONFIGS.desktop.durationFallback);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   const activeConfig = FORMAT_CONFIGS[format];
+
+  function handleRetry() {
+    setLoadFailed(false);
+    setRetryKey((k) => k + 1);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -183,9 +189,9 @@ export function PayrollTutorialSection() {
   }
 
   function handleJumpToChapter(chapter: PayrollChapter, idx: number) {
-    const el = videoRef.current;
     setActiveChapterIdx(idx);
-    if (!el) return;
+    const el = videoRef.current;
+    if (!el || loadFailed) return;
     const seekAndPlay = () => {
       el.currentTime = chapter.timeSec;
       void el.play().catch(() => {});
@@ -286,23 +292,53 @@ export function PayrollTutorialSection() {
           <div className="overflow-hidden rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)]">
             <div className="flex min-h-[280px] items-center justify-center bg-[#020617] p-3 sm:min-h-[380px] sm:p-4">
               {loadFailed ? (
-                <div className="max-w-sm rounded-xl border border-white/15 bg-white/5 p-6 text-center text-white">
-                  <p className="m-0 text-sm font-semibold">Video preview unavailable</p>
-                  <p className="m-0 mt-1.5 text-xs text-slate-300">
-                    Open the standalone payroll player to watch or download the {activeConfig.label}{" "}
-                    walkthrough.
-                  </p>
-                  <a
-                    href="/payroll-tutorial.html"
-                    className="mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-slate-900 whitespace-nowrap transition-opacity hover:opacity-90"
-                  >
-                    <span>Open full player</span>
-                    <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
-                  </a>
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className={`${activeConfig.videoBoxClass} relative flex max-h-[70vh] items-center justify-center overflow-hidden rounded-lg bg-[#020617] p-5 text-center text-white`}
+                >
+                  <img
+                    src={activeConfig.poster}
+                    alt={`${activeConfig.label} payroll tutorial preview poster`}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-slate-950/75 backdrop-blur-[2px]"
+                  />
+                  <div className="relative z-10 flex max-w-xs flex-col items-center gap-3">
+                    <activeConfig.Icon className="size-8 text-sky-400" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="m-0 text-sm font-semibold text-white">
+                        {activeConfig.label} video unavailable right now
+                      </p>
+                      <p className="m-0 text-xs leading-relaxed text-slate-200">
+                        This walkthrough video could not be loaded yet. Retry or open the standalone
+                        player.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleRetry}
+                        className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-white/30 bg-white/15 px-4 py-2 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-white/25"
+                      >
+                        <RotateCcw className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>Retry</span>
+                      </button>
+                      <a
+                        href="/payroll-tutorial.html"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--dl-sky)] px-4 py-2 text-xs font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90"
+                      >
+                        <span>Open full player</span>
+                        <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+                      </a>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <video
-                  key={format}
+                  key={`${format}-${retryKey}`}
                   ref={videoRef}
                   src={activeConfig.mp4}
                   controls
@@ -336,14 +372,16 @@ export function PayrollTutorialSection() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={activeConfig.mp4}
-                  download
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--dl-line)] bg-[var(--dl-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--dl-text)] whitespace-nowrap shrink-0 transition-colors hover:bg-[var(--dl-bg-alt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dl-sky)]"
-                >
-                  <Download className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>Download MP4</span>
-                </a>
+                {!loadFailed && (
+                  <a
+                    href={activeConfig.mp4}
+                    download
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--dl-line)] bg-[var(--dl-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--dl-text)] whitespace-nowrap shrink-0 transition-colors hover:bg-[var(--dl-bg-alt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dl-sky)]"
+                  >
+                    <Download className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>Download MP4</span>
+                  </a>
+                )}
                 <a
                   href="/payroll-tutorial.html"
                   className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--dl-sky)] px-4 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dl-sky)] focus-visible:ring-offset-2"

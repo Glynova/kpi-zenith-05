@@ -9,6 +9,7 @@ import {
   isServerSetupUnavailableError,
   isTriggerNullUserIdError,
 } from "@/lib/setup-helpers";
+import { MISSING_COMPLIANCE_TABLE_WARNING } from "@/lib/schema-cache-fallback";
 import { performServerShopSetup } from "@/lib/setup.server";
 import { createDefaultBusinessTaxProfile } from "@/lib/tax/packs";
 import { loadBusinessTaxWorkspace, saveBusinessTaxProfileWithClient } from "@/lib/tax/service";
@@ -21,6 +22,7 @@ interface MockClientOptions {
   failTaxStatusWithoutTin?: boolean;
   rejectExtendedTaxStatusCheck?: boolean;
   rejectNonLegacyInvoiceTitleCheck?: boolean;
+  complianceUpsertError?: { code: string; message: string };
 }
 
 function createMockAdminClient(options: MockClientOptions = {}) {
@@ -91,6 +93,9 @@ function createMockAdminClient(options: MockClientOptions = {}) {
           storedTaxProfiles.set(String(payload.business_id), payload);
         }
         if (table === "business_compliance") {
+          if (options.complianceUpsertError) {
+            return { data: null, error: options.complianceUpsertError };
+          }
           const payload = state.payload as Record<string, any>;
           if (
             options.rejectNonLegacyInvoiceTitleCheck &&
@@ -700,5 +705,60 @@ describe("performServerShopSetup", () => {
     );
 
     expect(xxMock.storedCompliance.get("biz-xx-1")?.invoice_title).toBe("Invoice");
+  });
+
+  it("completes onboarding with a warning when public.business_compliance is missing from the schema cache", async () => {
+    const missingMock = createMockAdminClient({
+      complianceUpsertError: {
+        code: "PGRST205",
+        message: "Could not find the table 'public.business_compliance' in the schema cache",
+      },
+    });
+
+    const res = await performServerShopSetup(missingMock.client, "user-1", "owner@example.com", {
+      dbType: "retail",
+      shopName: "Fresh Shop",
+      country: "PH",
+      countryName: "Philippines",
+      packCountryCode: "PH",
+      taxStatus: "non_vat",
+      currencyCode: "PHP",
+      timezone: "Asia/Manila",
+      city: "Manila",
+      multiShop: false,
+      createNew: true,
+    });
+
+    expect(res.businessId).toBe("biz-created-1");
+    expect(res.warnings).toEqual([MISSING_COMPLIANCE_TABLE_WARNING]);
+    expect(missingMock.storedTaxProfiles.has("biz-created-1")).toBe(true);
+    expect(
+      missingMock.calls.some((c) => c.table === "business_onboarding" && c.op === "upsert"),
+    ).toBe(true);
+  });
+
+  it("still throws non-missing-table errors on public.business_compliance during onboarding", async () => {
+    const forbiddenMock = createMockAdminClient({
+      complianceUpsertError: {
+        code: "42501",
+        message: "permission denied for table business_compliance",
+      },
+    });
+
+    await expect(
+      performServerShopSetup(forbiddenMock.client, "user-1", "owner@example.com", {
+        dbType: "retail",
+        shopName: "Blocked Shop",
+        country: "PH",
+        countryName: "Philippines",
+        packCountryCode: "PH",
+        taxStatus: "non_vat",
+        currencyCode: "PHP",
+        timezone: "Asia/Manila",
+        city: "Manila",
+        multiShop: false,
+        createNew: true,
+      }),
+    ).rejects.toThrow("permission denied for table business_compliance");
   });
 });

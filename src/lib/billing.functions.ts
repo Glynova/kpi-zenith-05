@@ -718,12 +718,20 @@ export const platformBillingOverview = createServerFn({ method: "GET" })
 export const amIPlatformAdmin = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { data } = await context.supabase
+    const { data, error } = await context.supabase
       .from("platform_admins")
       .select("user_id, role")
       .eq("user_id", context.userId)
       .eq("status", "active")
       .maybeSingle();
+    if (error) {
+      const { isMissingSchemaTableError, MISSING_ADMIN_TABLE_WARNING } =
+        await import("@/lib/schema-cache-fallback");
+      if (isMissingSchemaTableError(error, "platform_admins")) {
+        throw new Error(MISSING_ADMIN_TABLE_WARNING);
+      }
+      throw new Error(error.message);
+    }
     if (!data) {
       return { isPlatformAdmin: false, role: null, capabilities: null };
     }

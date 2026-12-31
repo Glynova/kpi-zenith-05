@@ -78,27 +78,38 @@ function isErrorLike(value: unknown): value is Error {
   return value instanceof Error;
 }
 
-// Wrap console.error so errors logged by any layer — including h3's internal
-// unhandled-error logging, which this file cannot hook directly — are both
-// recorded for consumeLastCapturedError and expanded before serialization.
-const originalConsoleError = console.error.bind(console);
-console.error = (...args: unknown[]) => {
-  if (args.length > 0 && isRequestAbortError(args[0])) {
-    return;
-  }
-  const expanded = args.map((arg) => {
-    if (!isErrorLike(arg)) return arg;
-    record(arg);
-    return describeError(arg);
-  });
-  originalConsoleError(...expanded);
-};
+const INSTALL_FLAG = Symbol.for("daraven.errorCaptureInstalled");
+const globalScope = globalThis as typeof globalThis & { [INSTALL_FLAG]?: boolean };
 
-if (typeof globalThis.addEventListener === "function") {
-  globalThis.addEventListener("error", (event) => record((event as ErrorEvent).error ?? event));
-  globalThis.addEventListener("unhandledrejection", (event) =>
-    record((event as PromiseRejectionEvent).reason),
-  );
+if (!globalScope[INSTALL_FLAG]) {
+  globalScope[INSTALL_FLAG] = true;
+
+  // Wrap console.error so errors logged by any layer — including h3's internal
+  // unhandled-error logging, which this file cannot hook directly — are both
+  // recorded for consumeLastCapturedError and expanded before serialization.
+  const originalConsoleError = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    if (
+      args.length > 0 &&
+      (isRequestAbortError(args[0]) ||
+        (args.length === 2 && typeof args[0] === "string" && isRequestAbortError(args[1])))
+    ) {
+      return;
+    }
+    const expanded = args.map((arg) => {
+      if (!isErrorLike(arg)) return arg;
+      record(arg);
+      return describeError(arg);
+    });
+    originalConsoleError(...expanded);
+  };
+
+  if (typeof globalThis.addEventListener === "function") {
+    globalThis.addEventListener("error", (event) => record((event as ErrorEvent).error ?? event));
+    globalThis.addEventListener("unhandledrejection", (event) =>
+      record((event as PromiseRejectionEvent).reason),
+    );
+  }
 }
 
 export function consumeLastCapturedError(): unknown {

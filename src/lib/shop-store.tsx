@@ -16,7 +16,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { db, callRpc, type Row } from "@/lib/db";
 import { hasConfiguredSupabaseEnv } from "@/lib/env";
 import {
+  isMissingSchemaTableError,
   isMissingZReadingRegisterColumnError,
+  MISSING_COMPLIANCE_TABLE_WARNING,
   REGISTER_OVERRIDE_MIGRATION_MESSAGE,
 } from "@/lib/schema-cache-fallback";
 import { createAndCompletePosSale, orderTotals } from "@/lib/sales";
@@ -1642,7 +1644,7 @@ type ShopStoreCtx = {
     city: string;
     multiShop: boolean;
     createNew?: boolean;
-  }) => Promise<void>;
+  }) => Promise<{ warnings?: string[] } | void>;
   saveTables: (tables: DiningTable[]) => Promise<void>;
   sendCartToTableProduction: (input: {
     tableId: string;
@@ -16029,8 +16031,15 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const { readReferralCode } = await import("@/lib/referral-storage");
       const storedRefForSetup = readReferralCode();
       let serverRes:
-        | { ok: true; useClientFallback: false; businessId: string; createdNew: boolean }
+        | {
+            ok: true;
+            useClientFallback: false;
+            businessId: string;
+            createdNew: boolean;
+            warnings?: string[];
+          }
         | { ok: false; useClientFallback: true } = { ok: false, useClientFallback: true };
+      const setupWarnings: string[] = [];
 
       try {
         serverRes = await completeShopSetup({
@@ -16059,6 +16068,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       let resolvedSetupBizId: string | null = null;
       if (serverRes.ok) {
         resolvedSetupBizId = serverRes.businessId;
+        if (serverRes.warnings?.length) {
+          setupWarnings.push(...serverRes.warnings);
+        }
         if (
           serverRes.createdNew ||
           !state.businessId ||
@@ -16173,7 +16185,11 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           { onConflict: "business_id" },
         );
         if (compErr) {
-          throw new Error(extractErrorMessage(compErr, "Could not save compliance settings."));
+          if (isMissingSchemaTableError(compErr, "business_compliance")) {
+            setupWarnings.push(MISSING_COMPLIANCE_TABLE_WARNING);
+          } else {
+            throw new Error(extractErrorMessage(compErr, "Could not save compliance settings."));
+          }
         }
 
         const defaultTaxProfile = createDefaultBusinessTaxProfile(bizId, {
@@ -16278,6 +16294,7 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         queryClient.refetchQueries({ queryKey: ["shop-workspace"] }),
         queryClient.refetchQueries({ queryKey: ["memberships"] }),
       ]).catch(() => {});
+      return setupWarnings.length > 0 ? { warnings: setupWarnings } : undefined;
     },
     [authUser?.id, authUser?.email, state.businessId, queryClient],
   );

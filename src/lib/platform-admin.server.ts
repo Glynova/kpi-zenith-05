@@ -214,6 +214,22 @@ async function safeAdminSelect<T = any>(
   }
 }
 
+async function safeAdminCount(
+  promise: Promise<{ count: number | null; error: any }>,
+): Promise<number> {
+  try {
+    const res = await promise;
+    if (res.error) {
+      if (isMissingRelationOrColumnError(res.error)) return 0;
+      throw new Error(res.error.message ?? "Database count query failed.");
+    }
+    return Number(res.count ?? 0);
+  } catch (err) {
+    if (isMissingRelationOrColumnError(err)) return 0;
+    throw err;
+  }
+}
+
 function normalizeCurrency(raw: unknown): "USD" | "PHP" {
   return String(raw ?? "PHP")
     .trim()
@@ -769,27 +785,29 @@ export async function resolveAdminOverview(
 ) {
   const [
     ledger,
-    { count: users },
+    users,
     commissions,
     referrals,
-    { count: partners },
-    { count: pendingApplications },
+    partners,
+    pendingApplications,
     demoCounts,
     pendingManualPayments,
   ] = await Promise.all([
     resolveAdminPaidRevenueLedger(admin, dateInput, deps),
-    admin.from("profiles").select("id", { count: "exact", head: true }),
+    safeAdminCount(admin.from("profiles").select("id", { count: "exact", head: true })),
     safeAdminSelect(
       admin
         .from("affiliate_commissions")
         .select("commission_amount, net_amount, currency, status, entry_type, business_id"),
     ),
     safeAdminSelect(admin.from("affiliate_referrals").select("business_id")),
-    admin.from("affiliate_partners").select("id", { count: "exact", head: true }),
-    admin
-      .from("affiliate_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "pending"),
+    safeAdminCount(admin.from("affiliate_partners").select("id", { count: "exact", head: true })),
+    safeAdminCount(
+      admin
+        .from("affiliate_applications")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pending"),
+    ),
     getAdminDemoRequestCounts(admin),
     getAdminPendingManualPaymentCount(admin),
   ]);
@@ -918,25 +936,22 @@ export async function resolveAdminSubscriptions(
 }
 
 export async function resolveAdminBusinessesList(admin: AdminClient) {
-  const [
-    { data: businesses },
-    { data: subs },
-    { data: plans },
-    { data: members },
-    { data: settingsRows },
-    { data: onboardingRows },
-    { data: profiles },
-  ] = await Promise.all([
-    admin.from("businesses").select("*").order("created_at", { ascending: false }).limit(500),
-    admin
-      .from("subscriptions")
-      .select("business_id, status, plan_id, trial_ends_at, current_period_end"),
-    admin.from("subscription_plans").select("id, name, slug, price"),
-    admin.from("user_businesses").select("business_id, user_id, role, status"),
-    admin.from("business_settings").select("business_id, extra"),
-    admin.from("business_onboarding").select("business_id, completed"),
-    admin.from("profiles").select("id, full_name, email"),
-  ]);
+  const [businesses, subs, plans, members, settingsRows, onboardingRows, profiles] =
+    await Promise.all([
+      safeAdminSelect(
+        admin.from("businesses").select("*").order("created_at", { ascending: false }).limit(500),
+      ),
+      safeAdminSelect(
+        admin
+          .from("subscriptions")
+          .select("business_id, status, plan_id, trial_ends_at, current_period_end"),
+      ),
+      safeAdminSelect(admin.from("subscription_plans").select("id, name, slug, price")),
+      safeAdminSelect(admin.from("user_businesses").select("business_id, user_id, role, status")),
+      safeAdminSelect(admin.from("business_settings").select("business_id, extra")),
+      safeAdminSelect(admin.from("business_onboarding").select("business_id, completed")),
+      safeAdminSelect(admin.from("profiles").select("id, full_name, email")),
+    ]);
 
   const planMap = new Map<string, any>((plans ?? []).map((p: any) => [p.id, p]));
   const subMap = new Map<string, any>((subs ?? []).map((s: any) => [s.business_id, s]));
@@ -982,18 +997,16 @@ export async function resolveAdminBusinessesList(admin: AdminClient) {
 }
 
 export async function resolveAdminUsersList(admin: AdminClient) {
-  const [
-    { data: profiles },
-    { data: memberships },
-    { data: businesses },
-    { data: settingsRows },
-    { data: platformAdmins },
-  ] = await Promise.all([
-    admin.from("profiles").select("*").order("created_at", { ascending: false }).limit(500),
-    admin.from("user_businesses").select("user_id, business_id, role, status"),
-    admin.from("businesses").select("*"),
-    admin.from("business_settings").select("business_id, extra"),
-    admin.from("platform_admins").select("user_id, role, status").eq("status", "active"),
+  const [profiles, memberships, businesses, settingsRows, platformAdmins] = await Promise.all([
+    safeAdminSelect(
+      admin.from("profiles").select("*").order("created_at", { ascending: false }).limit(500),
+    ),
+    safeAdminSelect(admin.from("user_businesses").select("user_id, business_id, role, status")),
+    safeAdminSelect(admin.from("businesses").select("*")),
+    safeAdminSelect(admin.from("business_settings").select("business_id, extra")),
+    safeAdminSelect(
+      admin.from("platform_admins").select("user_id, role, status").eq("status", "active"),
+    ),
   ]);
 
   const extraMap = new Map<string, any>(

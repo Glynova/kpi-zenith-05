@@ -11,6 +11,10 @@ import { readServerEnv } from "@/lib/env";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {
+  isMissingSchemaTableError,
+  MISSING_ADMIN_TABLE_WARNING,
+} from "@/lib/schema-cache-fallback";
 
 const AUDIT_ACTIONS = [
   "admin_login_success",
@@ -64,7 +68,12 @@ export const getPlatformAdminSession = createServerFn({ method: "GET" })
       .eq("user_id", context.userId)
       .eq("status", "active")
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (isMissingSchemaTableError(error, "platform_admins")) {
+        throw new Error(MISSING_ADMIN_TABLE_WARNING);
+      }
+      throw new Error(error.message);
+    }
 
     if (!data) {
       return buildUnprivilegedAdminSession(context.userId as string);
@@ -248,6 +257,11 @@ export const listAdminAuthAudit = createServerFn({ method: "GET" })
       .select("*")
       .order("created_at", { ascending: false })
       .limit(200);
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (isMissingSchemaTableError(error, "platform_admin_audit")) {
+        return { entries: [], warning: MISSING_ADMIN_TABLE_WARNING };
+      }
+      throw new Error(error.message);
+    }
     return { entries: data ?? [] };
   });

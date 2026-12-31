@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   deleteUserAccountByAdmin,
   inspectUserDeletion,
+  resolveAdminBusinessesList,
   resolveAdminOverview,
   resolveAdminSubscriptions,
+  resolveAdminUsersList,
   resolveBusinessLifecycleStatus,
   setBusinessLifecycle,
   setUpUserBusinessByAdmin,
@@ -825,5 +827,97 @@ describe("admin paid subscribers, Today-default date range, and promo revenue", 
       last_paid_amount: 1000,
       last_paid_currency: "PHP",
     });
+  });
+
+  it("handles missing secondary tables gracefully in overview, businesses, and users lists", async () => {
+    const missingTables = new Set([
+      "affiliate_partners",
+      "affiliate_applications",
+      "affiliate_commissions",
+      "affiliate_referrals",
+      "business_onboarding",
+      "business_settings",
+      "platform_admins",
+    ]);
+    const base = createMockAdmin({
+      businesses: [{ id: "biz-1", name: "Sample Shop", created_at: "2026-12-01T00:00:00Z" }],
+      profiles: [
+        {
+          id: "user-1",
+          email: "joseabad514@gmail.com",
+          full_name: "Jose",
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      ],
+    });
+    const proxyAdmin = {
+      ...base,
+      from(table: string) {
+        if (!missingTables.has(table)) return base.from(table);
+        const error = {
+          code: "PGRST205",
+          message: `Could not find the table 'public.${table}' in the schema cache`,
+        };
+        const failing: any = {
+          select: () => failing,
+          eq: () => failing,
+          neq: () => failing,
+          in: () => failing,
+          order: () => failing,
+          limit: () => failing,
+          maybeSingle: async () => ({ data: null, error }),
+          single: async () => ({ data: null, error }),
+          then: (resolve: (v: any) => any) => resolve({ data: null, count: null, error }),
+        };
+        return failing;
+      },
+    };
+
+    const overview = await resolveAdminOverview(
+      proxyAdmin,
+      {},
+      { getFxRate: async () => ({ rate: 58 }) },
+    );
+    expect(overview.businesses).toBe(1);
+    expect(overview.users).toBe(1);
+    expect(overview.partners).toBe(0);
+    expect(overview.pendingApplications).toBe(0);
+
+    const bizRes = await resolveAdminBusinessesList(proxyAdmin);
+    expect(bizRes.businesses).toHaveLength(1);
+    expect(bizRes.businesses[0]).toMatchObject({
+      id: "biz-1",
+      name: "Sample Shop",
+      onboarding_completed: false,
+    });
+
+    const usersRes = await resolveAdminUsersList(proxyAdmin);
+    expect(usersRes.users).toHaveLength(1);
+    expect(usersRes.users[0]).toMatchObject({
+      id: "user-1",
+      email: "joseabad514@gmail.com",
+    });
+  });
+
+  it("still throws non-missing-table errors on admin overview count queries", async () => {
+    const base = createMockAdmin({});
+    const proxyAdmin = {
+      ...base,
+      from(table: string) {
+        if (table !== "profiles") return base.from(table);
+        const error = { code: "42501", message: "permission denied for table profiles" };
+        const failing: any = {
+          select: () => failing,
+          eq: () => failing,
+          limit: () => failing,
+          then: (resolve: (v: any) => any) => resolve({ data: null, count: null, error }),
+        };
+        return failing;
+      },
+    };
+
+    await expect(
+      resolveAdminOverview(proxyAdmin, {}, { getFxRate: async () => ({ rate: 58 }) }),
+    ).rejects.toThrow("permission denied for table profiles");
   });
 });

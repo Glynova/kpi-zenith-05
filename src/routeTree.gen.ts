@@ -13,24 +13,6 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as UsernameRouteImport } from './routes/$username'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
-import { Route as CallbackRouteImport } from './routes/callback'
-import { Route as CheckEmailRouteImport } from './routes/check-email'
-import { Route as DropshippingSuppliersRouteImport } from './routes/dropshipping-suppliers'
-import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
-import { Route as GlobalTaxComplianceRouteImport } from './routes/global-tax-compliance'
-import { Route as InventoryAccountingRouteImport } from './routes/inventory-accounting'
-import { Route as InventoryManagementSoftwarePhilippinesRouteImport } from './routes/inventory-management-software-philippines'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as PricingRouteImport } from './routes/pricing'
-import { Route as PrivacyRouteImport } from './routes/privacy'
-import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as SignInRouteImport } from './routes/sign-in'
-import { Route as SignUpRouteImport } from './routes/sign-up'
-import { Route as SignedOutRouteImport } from './routes/signed-out'
-import { Route as SigninRouteImport } from './routes/signin'
-import { Route as SignupRouteImport } from './routes/signup'
-import { Route as TermsRouteImport } from './routes/terms'
-import { Route as WebsiteRouteImport } from './routes/website'
 import { Route as AuthenticatedShellRouteRouteImport } from './routes/_authenticated/_shell/route'
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
 import { Route as AuthenticatedAffiliateRouteRouteImport } from './routes/_authenticated/affiliate/route'
@@ -40,11 +22,8 @@ import { Route as AuthenticatedTourRouteImport } from './routes/_authenticated/t
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as AffiliateLoginRouteImport } from './routes/affiliate.login'
 import { Route as AffiliateSignupRouteImport } from './routes/affiliate.signup'
-import { Route as AuthCallbackRouteImport } from './routes/auth_.callback'
-import { Route as AuthStaffRouteImport } from './routes/auth_.staff'
-import { Route as InviteTokenRouteImport } from './routes/invite.$token'
-import { Route as RCodeRouteImport } from './routes/r.$code'
-import { Route as SolutionsPosRouteImport } from './routes/solutions.pos'
+import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
+import { Route as AuthStaffRouteImport } from './routes/auth.staff'
 import { Route as AuthenticatedShellAnalyticsRouteImport } from './routes/_authenticated/_shell/analytics'
 import { Route as AuthenticatedShellArAgingRouteImport } from './routes/_authenticated/_shell/ar-aging'
 import { Route as AuthenticatedShellAttendanceRouteImport } from './routes/_authenticated/_shell/attendance'
@@ -155,97 +134,6 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CallbackRoute = CallbackRouteImport.update({
-  id: '/callback',
-  path: '/callback',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CheckEmailRoute = CheckEmailRouteImport.update({
-  id: '/check-email',
-  path: '/check-email',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DropshippingSuppliersRoute = DropshippingSuppliersRouteImport.update({
-  id: '/dropshipping-suppliers',
-  path: '/dropshipping-suppliers',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
-  id: '/forgot-password',
-  path: '/forgot-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GlobalTaxComplianceRoute = GlobalTaxComplianceRouteImport.update({
-  id: '/global-tax-compliance',
-  path: '/global-tax-compliance',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const InventoryAccountingRoute = InventoryAccountingRouteImport.update({
-  id: '/inventory-accounting',
-  path: '/inventory-accounting',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const InventoryManagementSoftwarePhilippinesRoute =
-  InventoryManagementSoftwarePhilippinesRouteImport.update({
-    id: '/inventory-management-software-philippines',
-    path: '/inventory-management-software-philippines',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PricingRoute = PricingRouteImport.update({
-  id: '/pricing',
-  path: '/pricing',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrivacyRoute = PrivacyRouteImport.update({
-  id: '/privacy',
-  path: '/privacy',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ResetPasswordRoute = ResetPasswordRouteImport.update({
-  id: '/reset-password',
-  path: '/reset-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SignInRoute = SignInRouteImport.update({
-  id: '/sign-in',
-  path: '/sign-in',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SignUpRoute = SignUpRouteImport.update({
-  id: '/sign-up',
-  path: '/sign-up',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SignedOutRoute = SignedOutRouteImport.update({
-  id: '/signed-out',
-  path: '/signed-out',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SigninRoute = SigninRouteImport.update({
-  id: '/signin',
-  path: '/signin',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SignupRoute = SignupRouteImport.update({
-  id: '/signup',
-  path: '/signup',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TermsRoute = TermsRouteImport.update({
-  id: '/terms',
-  path: '/terms',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const WebsiteRoute = WebsiteRouteImport.update({
-  id: '/website',
-  path: '/website',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AuthenticatedShellRouteRoute = AuthenticatedShellRouteRouteImport.update({
   id: '/_shell',
   getParentRoute: () => AuthenticatedRouteRoute,
@@ -292,29 +180,14 @@ const AffiliateSignupRoute = AffiliateSignupRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
-  id: '/auth_/callback',
-  path: '/auth/callback',
-  getParentRoute: () => rootRouteImport,
+  id: '/callback',
+  path: '/callback',
+  getParentRoute: () => AuthRoute,
 } as any)
 const AuthStaffRoute = AuthStaffRouteImport.update({
-  id: '/auth_/staff',
-  path: '/auth/staff',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const InviteTokenRoute = InviteTokenRouteImport.update({
-  id: '/invite/$token',
-  path: '/invite/$token',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RCodeRoute = RCodeRouteImport.update({
-  id: '/r/$code',
-  path: '/r/$code',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SolutionsPosRoute = SolutionsPosRouteImport.update({
-  id: '/solutions/pos',
-  path: '/solutions/pos',
-  getParentRoute: () => rootRouteImport,
+  id: '/staff',
+  path: '/staff',
+  getParentRoute: () => AuthRoute,
 } as any)
 const AuthenticatedShellAnalyticsRoute =
   AuthenticatedShellAnalyticsRouteImport.update({
@@ -846,25 +719,7 @@ const ApiPublicWebhooksPaypalRoute = ApiPublicWebhooksPaypalRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$username': typeof UsernameRoute
-  '/auth': typeof AuthRoute
-  '/callback': typeof CallbackRoute
-  '/check-email': typeof CheckEmailRoute
-  '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
-  '/forgot-password': typeof ForgotPasswordRoute
-  '/global-tax-compliance': typeof GlobalTaxComplianceRoute
-  '/inventory-accounting': typeof InventoryAccountingRoute
-  '/inventory-management-software-philippines': typeof InventoryManagementSoftwarePhilippinesRoute
-  '/login': typeof LoginRoute
-  '/pricing': typeof PricingRoute
-  '/privacy': typeof PrivacyRoute
-  '/reset-password': typeof ResetPasswordRoute
-  '/sign-in': typeof SignInRoute
-  '/sign-up': typeof SignUpRoute
-  '/signed-out': typeof SignedOutRoute
-  '/signin': typeof SigninRoute
-  '/signup': typeof SignupRoute
-  '/terms': typeof TermsRoute
-  '/website': typeof WebsiteRoute
+  '/auth': typeof AuthRouteWithChildren
   '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/affiliate': typeof AuthenticatedAffiliateRouteRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
@@ -875,9 +730,6 @@ export interface FileRoutesByFullPath {
   '/affiliate/signup': typeof AffiliateSignupRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/staff': typeof AuthStaffRoute
-  '/invite/$token': typeof InviteTokenRoute
-  '/r/$code': typeof RCodeRoute
-  '/solutions/pos': typeof SolutionsPosRoute
   '/analytics': typeof AuthenticatedShellAnalyticsRoute
   '/ar-aging': typeof AuthenticatedShellArAgingRoute
   '/attendance': typeof AuthenticatedShellAttendanceRoute
@@ -972,25 +824,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$username': typeof UsernameRoute
-  '/auth': typeof AuthRoute
-  '/callback': typeof CallbackRoute
-  '/check-email': typeof CheckEmailRoute
-  '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
-  '/forgot-password': typeof ForgotPasswordRoute
-  '/global-tax-compliance': typeof GlobalTaxComplianceRoute
-  '/inventory-accounting': typeof InventoryAccountingRoute
-  '/inventory-management-software-philippines': typeof InventoryManagementSoftwarePhilippinesRoute
-  '/login': typeof LoginRoute
-  '/pricing': typeof PricingRoute
-  '/privacy': typeof PrivacyRoute
-  '/reset-password': typeof ResetPasswordRoute
-  '/sign-in': typeof SignInRoute
-  '/sign-up': typeof SignUpRoute
-  '/signed-out': typeof SignedOutRoute
-  '/signin': typeof SigninRoute
-  '/signup': typeof SignupRoute
-  '/terms': typeof TermsRoute
-  '/website': typeof WebsiteRoute
+  '/auth': typeof AuthRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/setup': typeof AuthenticatedSetupRoute
   '/tour': typeof AuthenticatedTourRoute
@@ -999,9 +833,6 @@ export interface FileRoutesByTo {
   '/affiliate/signup': typeof AffiliateSignupRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/staff': typeof AuthStaffRoute
-  '/invite/$token': typeof InviteTokenRoute
-  '/r/$code': typeof RCodeRoute
-  '/solutions/pos': typeof SolutionsPosRoute
   '/analytics': typeof AuthenticatedShellAnalyticsRoute
   '/ar-aging': typeof AuthenticatedShellArAgingRoute
   '/attendance': typeof AuthenticatedShellAttendanceRoute
@@ -1098,25 +929,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/$username': typeof UsernameRoute
-  '/auth': typeof AuthRoute
-  '/callback': typeof CallbackRoute
-  '/check-email': typeof CheckEmailRoute
-  '/dropshipping-suppliers': typeof DropshippingSuppliersRoute
-  '/forgot-password': typeof ForgotPasswordRoute
-  '/global-tax-compliance': typeof GlobalTaxComplianceRoute
-  '/inventory-accounting': typeof InventoryAccountingRoute
-  '/inventory-management-software-philippines': typeof InventoryManagementSoftwarePhilippinesRoute
-  '/login': typeof LoginRoute
-  '/pricing': typeof PricingRoute
-  '/privacy': typeof PrivacyRoute
-  '/reset-password': typeof ResetPasswordRoute
-  '/sign-in': typeof SignInRoute
-  '/sign-up': typeof SignUpRoute
-  '/signed-out': typeof SignedOutRoute
-  '/signin': typeof SigninRoute
-  '/signup': typeof SignupRoute
-  '/terms': typeof TermsRoute
-  '/website': typeof WebsiteRoute
+  '/auth': typeof AuthRouteWithChildren
   '/_authenticated/_shell': typeof AuthenticatedShellRouteRouteWithChildren
   '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/_authenticated/affiliate': typeof AuthenticatedAffiliateRouteRouteWithChildren
@@ -1126,11 +939,8 @@ export interface FileRoutesById {
   '/admin/login': typeof AdminLoginRoute
   '/affiliate/login': typeof AffiliateLoginRoute
   '/affiliate/signup': typeof AffiliateSignupRoute
-  '/auth_/callback': typeof AuthCallbackRoute
-  '/auth_/staff': typeof AuthStaffRoute
-  '/invite/$token': typeof InviteTokenRoute
-  '/r/$code': typeof RCodeRoute
-  '/solutions/pos': typeof SolutionsPosRoute
+  '/auth/callback': typeof AuthCallbackRoute
+  '/auth/staff': typeof AuthStaffRoute
   '/_authenticated/_shell/analytics': typeof AuthenticatedShellAnalyticsRoute
   '/_authenticated/_shell/ar-aging': typeof AuthenticatedShellArAgingRoute
   '/_authenticated/_shell/attendance': typeof AuthenticatedShellAttendanceRoute
@@ -1228,24 +1038,6 @@ export interface FileRouteTypes {
     | '/'
     | '/$username'
     | '/auth'
-    | '/callback'
-    | '/check-email'
-    | '/dropshipping-suppliers'
-    | '/forgot-password'
-    | '/global-tax-compliance'
-    | '/inventory-accounting'
-    | '/inventory-management-software-philippines'
-    | '/login'
-    | '/pricing'
-    | '/privacy'
-    | '/reset-password'
-    | '/sign-in'
-    | '/sign-up'
-    | '/signed-out'
-    | '/signin'
-    | '/signup'
-    | '/terms'
-    | '/website'
     | '/admin'
     | '/affiliate'
     | '/onboarding'
@@ -1256,9 +1048,6 @@ export interface FileRouteTypes {
     | '/affiliate/signup'
     | '/auth/callback'
     | '/auth/staff'
-    | '/invite/$token'
-    | '/r/$code'
-    | '/solutions/pos'
     | '/analytics'
     | '/ar-aging'
     | '/attendance'
@@ -1354,24 +1143,6 @@ export interface FileRouteTypes {
     | '/'
     | '/$username'
     | '/auth'
-    | '/callback'
-    | '/check-email'
-    | '/dropshipping-suppliers'
-    | '/forgot-password'
-    | '/global-tax-compliance'
-    | '/inventory-accounting'
-    | '/inventory-management-software-philippines'
-    | '/login'
-    | '/pricing'
-    | '/privacy'
-    | '/reset-password'
-    | '/sign-in'
-    | '/sign-up'
-    | '/signed-out'
-    | '/signin'
-    | '/signup'
-    | '/terms'
-    | '/website'
     | '/onboarding'
     | '/setup'
     | '/tour'
@@ -1380,9 +1151,6 @@ export interface FileRouteTypes {
     | '/affiliate/signup'
     | '/auth/callback'
     | '/auth/staff'
-    | '/invite/$token'
-    | '/r/$code'
-    | '/solutions/pos'
     | '/analytics'
     | '/ar-aging'
     | '/attendance'
@@ -1479,24 +1247,6 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/$username'
     | '/auth'
-    | '/callback'
-    | '/check-email'
-    | '/dropshipping-suppliers'
-    | '/forgot-password'
-    | '/global-tax-compliance'
-    | '/inventory-accounting'
-    | '/inventory-management-software-philippines'
-    | '/login'
-    | '/pricing'
-    | '/privacy'
-    | '/reset-password'
-    | '/sign-in'
-    | '/sign-up'
-    | '/signed-out'
-    | '/signin'
-    | '/signup'
-    | '/terms'
-    | '/website'
     | '/_authenticated/_shell'
     | '/_authenticated/admin'
     | '/_authenticated/affiliate'
@@ -1506,11 +1256,8 @@ export interface FileRouteTypes {
     | '/admin/login'
     | '/affiliate/login'
     | '/affiliate/signup'
-    | '/auth_/callback'
-    | '/auth_/staff'
-    | '/invite/$token'
-    | '/r/$code'
-    | '/solutions/pos'
+    | '/auth/callback'
+    | '/auth/staff'
     | '/_authenticated/_shell/analytics'
     | '/_authenticated/_shell/ar-aging'
     | '/_authenticated/_shell/attendance'
@@ -1607,33 +1354,10 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   UsernameRoute: typeof UsernameRoute
-  AuthRoute: typeof AuthRoute
-  CallbackRoute: typeof CallbackRoute
-  CheckEmailRoute: typeof CheckEmailRoute
-  DropshippingSuppliersRoute: typeof DropshippingSuppliersRoute
-  ForgotPasswordRoute: typeof ForgotPasswordRoute
-  GlobalTaxComplianceRoute: typeof GlobalTaxComplianceRoute
-  InventoryAccountingRoute: typeof InventoryAccountingRoute
-  InventoryManagementSoftwarePhilippinesRoute: typeof InventoryManagementSoftwarePhilippinesRoute
-  LoginRoute: typeof LoginRoute
-  PricingRoute: typeof PricingRoute
-  PrivacyRoute: typeof PrivacyRoute
-  ResetPasswordRoute: typeof ResetPasswordRoute
-  SignInRoute: typeof SignInRoute
-  SignUpRoute: typeof SignUpRoute
-  SignedOutRoute: typeof SignedOutRoute
-  SigninRoute: typeof SigninRoute
-  SignupRoute: typeof SignupRoute
-  TermsRoute: typeof TermsRoute
-  WebsiteRoute: typeof WebsiteRoute
+  AuthRoute: typeof AuthRouteWithChildren
   AdminLoginRoute: typeof AdminLoginRoute
   AffiliateLoginRoute: typeof AffiliateLoginRoute
   AffiliateSignupRoute: typeof AffiliateSignupRoute
-  AuthCallbackRoute: typeof AuthCallbackRoute
-  AuthStaffRoute: typeof AuthStaffRoute
-  InviteTokenRoute: typeof InviteTokenRoute
-  RCodeRoute: typeof RCodeRoute
-  SolutionsPosRoute: typeof SolutionsPosRoute
   AdminInviteTokenRoute: typeof AdminInviteTokenRoute
   ApiPublicWebhooksPaymongoRoute: typeof ApiPublicWebhooksPaymongoRoute
   ApiPublicWebhooksPaypalRoute: typeof ApiPublicWebhooksPaypalRoute
@@ -1667,132 +1391,6 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/callback': {
-      id: '/callback'
-      path: '/callback'
-      fullPath: '/callback'
-      preLoaderRoute: typeof CallbackRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/check-email': {
-      id: '/check-email'
-      path: '/check-email'
-      fullPath: '/check-email'
-      preLoaderRoute: typeof CheckEmailRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/dropshipping-suppliers': {
-      id: '/dropshipping-suppliers'
-      path: '/dropshipping-suppliers'
-      fullPath: '/dropshipping-suppliers'
-      preLoaderRoute: typeof DropshippingSuppliersRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/forgot-password': {
-      id: '/forgot-password'
-      path: '/forgot-password'
-      fullPath: '/forgot-password'
-      preLoaderRoute: typeof ForgotPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/global-tax-compliance': {
-      id: '/global-tax-compliance'
-      path: '/global-tax-compliance'
-      fullPath: '/global-tax-compliance'
-      preLoaderRoute: typeof GlobalTaxComplianceRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/inventory-accounting': {
-      id: '/inventory-accounting'
-      path: '/inventory-accounting'
-      fullPath: '/inventory-accounting'
-      preLoaderRoute: typeof InventoryAccountingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/inventory-management-software-philippines': {
-      id: '/inventory-management-software-philippines'
-      path: '/inventory-management-software-philippines'
-      fullPath: '/inventory-management-software-philippines'
-      preLoaderRoute: typeof InventoryManagementSoftwarePhilippinesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/pricing': {
-      id: '/pricing'
-      path: '/pricing'
-      fullPath: '/pricing'
-      preLoaderRoute: typeof PricingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/privacy': {
-      id: '/privacy'
-      path: '/privacy'
-      fullPath: '/privacy'
-      preLoaderRoute: typeof PrivacyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/reset-password': {
-      id: '/reset-password'
-      path: '/reset-password'
-      fullPath: '/reset-password'
-      preLoaderRoute: typeof ResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sign-in': {
-      id: '/sign-in'
-      path: '/sign-in'
-      fullPath: '/sign-in'
-      preLoaderRoute: typeof SignInRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sign-up': {
-      id: '/sign-up'
-      path: '/sign-up'
-      fullPath: '/sign-up'
-      preLoaderRoute: typeof SignUpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/signed-out': {
-      id: '/signed-out'
-      path: '/signed-out'
-      fullPath: '/signed-out'
-      preLoaderRoute: typeof SignedOutRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/signin': {
-      id: '/signin'
-      path: '/signin'
-      fullPath: '/signin'
-      preLoaderRoute: typeof SigninRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/signup': {
-      id: '/signup'
-      path: '/signup'
-      fullPath: '/signup'
-      preLoaderRoute: typeof SignupRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/terms': {
-      id: '/terms'
-      path: '/terms'
-      fullPath: '/terms'
-      preLoaderRoute: typeof TermsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/website': {
-      id: '/website'
-      path: '/website'
-      fullPath: '/website'
-      preLoaderRoute: typeof WebsiteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/_shell': {
@@ -1858,40 +1456,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AffiliateSignupRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/auth_/callback': {
-      id: '/auth_/callback'
-      path: '/auth/callback'
+    '/auth/callback': {
+      id: '/auth/callback'
+      path: '/callback'
       fullPath: '/auth/callback'
       preLoaderRoute: typeof AuthCallbackRouteImport
-      parentRoute: typeof rootRouteImport
+      parentRoute: typeof AuthRoute
     }
-    '/auth_/staff': {
-      id: '/auth_/staff'
-      path: '/auth/staff'
+    '/auth/staff': {
+      id: '/auth/staff'
+      path: '/staff'
       fullPath: '/auth/staff'
       preLoaderRoute: typeof AuthStaffRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/invite/$token': {
-      id: '/invite/$token'
-      path: '/invite/$token'
-      fullPath: '/invite/$token'
-      preLoaderRoute: typeof InviteTokenRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/r/$code': {
-      id: '/r/$code'
-      path: '/r/$code'
-      fullPath: '/r/$code'
-      preLoaderRoute: typeof RCodeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/solutions/pos': {
-      id: '/solutions/pos'
-      path: '/solutions/pos'
-      fullPath: '/solutions/pos'
-      preLoaderRoute: typeof SolutionsPosRouteImport
-      parentRoute: typeof rootRouteImport
+      parentRoute: typeof AuthRoute
     }
     '/_authenticated/_shell/analytics': {
       id: '/_authenticated/_shell/analytics'
@@ -2772,38 +2349,26 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
 const AuthenticatedRouteRouteWithChildren =
   AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
+interface AuthRouteChildren {
+  AuthCallbackRoute: typeof AuthCallbackRoute
+  AuthStaffRoute: typeof AuthStaffRoute
+}
+
+const AuthRouteChildren: AuthRouteChildren = {
+  AuthCallbackRoute: AuthCallbackRoute,
+  AuthStaffRoute: AuthStaffRoute,
+}
+
+const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   UsernameRoute: UsernameRoute,
-  AuthRoute: AuthRoute,
-  CallbackRoute: CallbackRoute,
-  CheckEmailRoute: CheckEmailRoute,
-  DropshippingSuppliersRoute: DropshippingSuppliersRoute,
-  ForgotPasswordRoute: ForgotPasswordRoute,
-  GlobalTaxComplianceRoute: GlobalTaxComplianceRoute,
-  InventoryAccountingRoute: InventoryAccountingRoute,
-  InventoryManagementSoftwarePhilippinesRoute:
-    InventoryManagementSoftwarePhilippinesRoute,
-  LoginRoute: LoginRoute,
-  PricingRoute: PricingRoute,
-  PrivacyRoute: PrivacyRoute,
-  ResetPasswordRoute: ResetPasswordRoute,
-  SignInRoute: SignInRoute,
-  SignUpRoute: SignUpRoute,
-  SignedOutRoute: SignedOutRoute,
-  SigninRoute: SigninRoute,
-  SignupRoute: SignupRoute,
-  TermsRoute: TermsRoute,
-  WebsiteRoute: WebsiteRoute,
+  AuthRoute: AuthRouteWithChildren,
   AdminLoginRoute: AdminLoginRoute,
   AffiliateLoginRoute: AffiliateLoginRoute,
   AffiliateSignupRoute: AffiliateSignupRoute,
-  AuthCallbackRoute: AuthCallbackRoute,
-  AuthStaffRoute: AuthStaffRoute,
-  InviteTokenRoute: InviteTokenRoute,
-  RCodeRoute: RCodeRoute,
-  SolutionsPosRoute: SolutionsPosRoute,
   AdminInviteTokenRoute: AdminInviteTokenRoute,
   ApiPublicWebhooksPaymongoRoute: ApiPublicWebhooksPaymongoRoute,
   ApiPublicWebhooksPaypalRoute: ApiPublicWebhooksPaypalRoute,
@@ -2813,11 +2378,10 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
+import type { createStart } from '@tanstack/react-start'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }

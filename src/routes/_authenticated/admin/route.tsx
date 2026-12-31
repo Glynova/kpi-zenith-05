@@ -49,7 +49,8 @@ const ADMIN_LINKS = [
 function AdminLayout() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const { theme, toggle: toggleTheme } = useTheme();
-  const { isLoading, isError, isPlatformAdmin, role, capabilities, refetch } = useAdminSession();
+  const { isLoading, isError, error, isPlatformAdmin, role, capabilities, refetch } =
+    useAdminSession();
 
   if (isLoading) {
     return (
@@ -70,7 +71,9 @@ function AdminLayout() {
             Could not verify access
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            A temporary connection error interrupted the admin check. Please try again.
+            {error instanceof Error && error.message.includes("repair-admin-foundation.sql")
+              ? error.message
+              : "A temporary connection error interrupted the admin check. Please try again."}
           </p>
           <div className="mt-6 flex flex-col gap-2.5">
             <button

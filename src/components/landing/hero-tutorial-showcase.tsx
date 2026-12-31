@@ -4,6 +4,7 @@ import {
   Laptop,
   Pause,
   Play,
+  RotateCcw,
   Smartphone,
   Tablet,
   Volume2,
@@ -176,6 +177,7 @@ function shortChapterTitle(chapter: TutorialChapter): string {
 
 export function HeroTutorialShowcase() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const failedSourcesRef = useRef<Set<string>>(new Set());
   const [format, setFormat] = useState<TutorialFormat>("desktop");
   const [manualOverride, setManualOverride] = useState(false);
 
@@ -186,8 +188,25 @@ export function HeroTutorialShowcase() {
   const [isMuted, setIsMuted] = useState(true);
   const [durationSec, setDurationSec] = useState<number | null>(null);
   const [mediaError, setMediaError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   const cfg = FORMAT_CONFIGS[format];
+
+  function handleSourceError(src: string) {
+    failedSourcesRef.current.add(src);
+    if (failedSourcesRef.current.has(cfg.mp4) && failedSourcesRef.current.has(cfg.webm)) {
+      setMediaError(true);
+      setIsPlaying(false);
+    }
+  }
+
+  function handleRetry() {
+    failedSourcesRef.current.clear();
+    setMediaError(false);
+    setHasStarted(false);
+    setIsPlaying(false);
+    setRetryKey((k) => k + 1);
+  }
 
   // Automatically pick Desktop, Tablet, or Mobile format matching the viewer's screen size
   useEffect(() => {
@@ -211,6 +230,7 @@ export function HeroTutorialShowcase() {
   // Load synced chapters and reset video source cleanly on format switch
   useEffect(() => {
     const controller = new AbortController();
+    failedSourcesRef.current.clear();
     setMediaError(false);
     setIsPlaying(false);
     setHasStarted(false);
@@ -240,7 +260,7 @@ export function HeroTutorialShowcase() {
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg.chaptersUrl, cfg.mp4]);
+  }, [cfg.chaptersUrl, cfg.mp4, retryKey]);
 
   // Keep muted state synced cleanly with DOM video element
   useEffect(() => {
@@ -313,7 +333,7 @@ export function HeroTutorialShowcase() {
     >
       <video
         ref={videoRef}
-        key={format}
+        key={`${format}-${retryKey}`}
         poster={cfg.poster}
         muted={isMuted}
         playsInline
@@ -330,13 +350,17 @@ export function HeroTutorialShowcase() {
           if (Number.isFinite(v.duration) && v.duration > 0) {
             setDurationSec(v.duration);
           }
+          setMediaError(false);
         }}
         onTimeUpdate={handleTimeUpdate}
-        onError={() => setMediaError(true)}
+        onError={() => {
+          setMediaError(true);
+          setIsPlaying(false);
+        }}
         className="block h-full w-full object-cover"
       >
-        <source src={cfg.mp4} type="video/mp4" />
-        <source src={cfg.webm} type="video/webm" />
+        <source src={cfg.mp4} type="video/mp4" onError={() => handleSourceError(cfg.mp4)} />
+        <source src={cfg.webm} type="video/webm" onError={() => handleSourceError(cfg.webm)} />
       </video>
 
       {/* Initial crisp poster scrim + centered play button before first play */}
@@ -353,35 +377,49 @@ export function HeroTutorialShowcase() {
         </button>
       )}
 
-      {/* Zero-broken-media fallback if a browser fails to decode */}
+      {/* Poster-backed fallback with Retry and Full Player actions */}
       {mediaError && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#071240] p-5 text-center text-white">
-          <cfg.Icon className="size-8 text-sky-400" />
-          <p className="m-0 max-w-[26ch] text-sm font-medium text-slate-200">
-            Preview unavailable in this browser.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setMediaError(false);
-                const video = videoRef.current;
-                if (video) {
-                  video.load();
-                  void video.play().catch(() => {});
-                }
-              }}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/20"
-            >
-              Retry
-            </button>
-            <a
-              href="/demo-video.html"
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--dl-blue)] px-4 text-sm font-semibold text-white transition-colors hover:bg-blue-600"
-            >
-              Open full player
-              <ExternalLink className="size-3.5" />
-            </a>
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-5 text-center text-white"
+        >
+          <img
+            src={cfg.poster}
+            alt={`${cfg.label} tutorial preview poster`}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-slate-950/75 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 flex max-w-[30ch] flex-col items-center gap-3">
+            <cfg.Icon className="size-8 text-sky-400" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="m-0 text-sm font-semibold text-white">
+                {cfg.label} video unavailable right now
+              </p>
+              <p className="m-0 text-xs leading-relaxed text-slate-200">
+                The walkthrough file could not be loaded yet. Retry or open the full player.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleRetry}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/30 bg-white/15 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/25"
+              >
+                <RotateCcw className="size-3.5 shrink-0" aria-hidden="true" />
+                Retry
+              </button>
+              <a
+                href="/demo-video.html"
+                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--dl-blue)] px-4 text-sm font-semibold text-white transition-colors hover:bg-blue-600"
+              >
+                Open full player
+                <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+              </a>
+            </div>
           </div>
         </div>
       )}
@@ -485,8 +523,9 @@ export function HeroTutorialShowcase() {
           <button
             type="button"
             onClick={handleTogglePlay}
+            disabled={mediaError}
             aria-label={isPlaying ? "Pause tutorial" : "Play tutorial"}
-            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 text-sm font-semibold text-[var(--dl-text)] transition-colors duration-150 hover:border-[var(--dl-sky)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] sm:min-h-[38px]"
+            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--dl-line)] bg-[var(--dl-bg-alt)] px-3 text-sm font-semibold text-[var(--dl-text)] transition-colors duration-150 hover:border-[var(--dl-sky)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dl-blue)] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[38px]"
           >
             {isPlaying ? (
               <Pause className="size-3.5 shrink-0" />

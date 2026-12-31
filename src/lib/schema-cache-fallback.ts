@@ -1,6 +1,12 @@
 export const REGISTER_OVERRIDE_MIGRATION_MESSAGE =
   "Per-register MIN, S/N, and PTU overrides require the latest database update (20261222000100_z_reading_reconciliation_and_sequence.sql). Store-wide defaults already save cleanly in Store & Tax Setup.";
 
+export const MISSING_COMPLIANCE_TABLE_WARNING =
+  "Shop created, but public.business_compliance is not installed yet. Run docs/database/repair-compliance-foundation.sql in Supabase SQL Editor to enable full compliance and receipt metadata.";
+
+export const MISSING_ADMIN_TABLE_WARNING =
+  "Admin portal tables are not installed yet in Supabase. Run docs/database/repair-admin-foundation.sql in Supabase SQL Editor to enable admin access and reload the schema cache.";
+
 const OPTIONAL_Z_READING_REGISTER_COLUMNS = new Set([
   "machine_id_no",
   "serial_number",
