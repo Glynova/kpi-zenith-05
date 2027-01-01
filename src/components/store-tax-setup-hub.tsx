@@ -838,16 +838,15 @@ export function StoreTaxSetupHub({
                 Store Logo
               </span>
               <ImageUpload
-                folder="logos"
+                pathPrefix="logo"
                 value={logoUrlDraft}
-                label="Upload store logo"
                 disabled={isReadOnly || syncingLogo}
                 onChange={async (nextUrl) => {
                   setLogoUrlDraft(nextUrl);
                   if (!isReadOnly) {
                     setSyncingLogo(true);
                     try {
-                      await syncBusinessLogo(nextUrl);
+                      await syncBusinessLogo();
                       toast.success(nextUrl ? "Logo updated." : "Logo removed.");
                     } catch (err) {
                       toast.error(err instanceof Error ? err.message : "Could not update logo.");

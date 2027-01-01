@@ -252,7 +252,7 @@ function SalesHistoryPage() {
       currencyCode: state.currencyCode || "PHP",
       periodLabel,
     });
-    printHtmlDocument(html, { title: `Unified Sales Ledger (${periodLabel})` });
+    printHtmlDocument(html);
   };
 
   if (selected && refundMode) {

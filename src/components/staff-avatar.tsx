@@ -218,6 +218,10 @@ export function StaffAvatarField({
         toast.success("Staff photo attached.");
         return;
       }
+      if (!businessId) {
+        toast.error("Select a business first.");
+        return;
+      }
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
       const safeExt = ["png", "jpg", "jpeg", "webp"].includes(ext) ? ext : "jpg";
       const path = `${businessId}/staff-avatar-${crypto.randomUUID()}.${safeExt}`;

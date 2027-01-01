@@ -12,7 +12,7 @@ import { aggregateSnapshotsToInvoices, analyzeSalesJournalProblems } from "./tax
 
 describe("Books of Accounts INV- alignment & Channel column", () => {
   const phVatProfile = {
-    ...createDefaultBusinessTaxProfile("biz-1", "PH"),
+    ...createDefaultBusinessTaxProfile("biz-1", { countryCode: "PH" }),
     taxStatus: "vat_registered" as const,
     tin: "123-456-789-000",
     legalEntityName: "Daraven Test Corp",

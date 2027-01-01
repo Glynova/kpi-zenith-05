@@ -288,7 +288,7 @@ function CallbackHandler() {
       <div className="public-jakarta flex min-h-dvh items-center justify-center bg-background px-5 py-10">
         <div className="w-full max-w-[440px] space-y-5">
           <div className="flex justify-center">
-            <BrandIdentity size="md" />
+            <BrandIdentity />
           </div>
           <GroupCard className="space-y-4 p-6">
             <div className="flex items-start gap-3">

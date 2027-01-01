@@ -751,7 +751,7 @@ export function buildCostingCsv(
   const d = getCurrencyFractionDigits(code);
   const r = (n: number) => roundForCsv(n, d);
 
-  const rows: Array<[string, string | number, string]> = [
+  const rows: Array<[string, string, string | number]> = [
     ["Section", "Item", "Value"],
     ["Setup", "Currency", code],
     ["Setup", "Business Type", input.preset],

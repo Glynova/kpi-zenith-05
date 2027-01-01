@@ -17,6 +17,22 @@ import {
   updateGenericRulesetDraftCore,
 } from "./payroll-generic-rulesets.server";
 
+import type { Json } from "@/integrations/supabase/types";
+import type { StatutoryRulesetRecord } from "./payroll/types";
+
+/**
+ * `StatutoryRulesetRecord.data` is typed `unknown` because each pack validates it
+ * with its own Zod schema. Server functions must return a provably serializable
+ * shape, so the payload is narrowed to the database's JSON type on the way out.
+ */
+type SerializableStatutoryRulesetRecord = Omit<StatutoryRulesetRecord, "data"> & { data: Json };
+
+function toSerializableRuleset(
+  record: StatutoryRulesetRecord,
+): SerializableStatutoryRulesetRecord {
+  return { ...record, data: (record.data ?? null) as Json };
+}
+
 const IsoDateSchema = z
   .string()
   .trim()
@@ -83,96 +99,109 @@ const SimulateInputSchema = z.object({
 export const listGenericRulesetsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => ListInputSchema.parse(raw))
-  .handler(async ({ data, context }) =>
-    listGenericRulesetsCore({
+  .handler(async ({ data, context }) => {
+    const result = await listGenericRulesetsCore({
       supabase: context.supabase as any,
       businessId: data.businessId,
       legalEntityId: data.legalEntityId,
-    }),
-  );
+    });
+    return { ...result, rulesets: result.rulesets.map(toSerializableRuleset) };
+  });
 
 export const getGenericRulesetDraftFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => RulesetIdInputSchema.parse(raw))
   .handler(async ({ data, context }) =>
-    getGenericRulesetDraftCore({
-      supabase: context.supabase as any,
-      businessId: data.businessId,
-      legalEntityId: data.legalEntityId,
-      rulesetId: data.rulesetId,
-    }),
+    toSerializableRuleset(
+      await getGenericRulesetDraftCore({
+        supabase: context.supabase as any,
+        businessId: data.businessId,
+        legalEntityId: data.legalEntityId,
+        rulesetId: data.rulesetId,
+      }),
+    ),
   );
 
 export const createGenericRulesetDraftFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => CreateDraftInputSchema.parse(raw))
   .handler(async ({ data, context }) =>
-    createGenericRulesetDraftCore({
-      supabase: context.supabase as any,
-      businessId: data.businessId,
-      legalEntityId: data.legalEntityId,
-      version: data.version,
-      effectiveFrom: data.effectiveFrom,
-      effectiveTo: data.effectiveTo,
-      data: data.data,
-    }),
+    toSerializableRuleset(
+      await createGenericRulesetDraftCore({
+        supabase: context.supabase as any,
+        businessId: data.businessId,
+        legalEntityId: data.legalEntityId,
+        version: data.version,
+        effectiveFrom: data.effectiveFrom,
+        effectiveTo: data.effectiveTo,
+        data: data.data,
+      }),
+    ),
   );
 
 export const updateGenericRulesetDraftFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => UpdateDraftInputSchema.parse(raw))
   .handler(async ({ data, context }) =>
-    updateGenericRulesetDraftCore({
-      supabase: context.supabase as any,
-      businessId: data.businessId,
-      legalEntityId: data.legalEntityId,
-      rulesetId: data.rulesetId,
-      version: data.version,
-      effectiveFrom: data.effectiveFrom,
-      effectiveTo: data.effectiveTo,
-      data: data.data,
-    }),
+    toSerializableRuleset(
+      await updateGenericRulesetDraftCore({
+        supabase: context.supabase as any,
+        businessId: data.businessId,
+        legalEntityId: data.legalEntityId,
+        rulesetId: data.rulesetId,
+        version: data.version,
+        effectiveFrom: data.effectiveFrom,
+        effectiveTo: data.effectiveTo,
+        data: data.data,
+      }),
+    ),
   );
 
 export const cloneGenericRulesetFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => CloneInputSchema.parse(raw))
   .handler(async ({ data, context }) =>
-    cloneGenericRulesetCore({
-      supabase: context.supabase as any,
-      businessId: data.businessId,
-      legalEntityId: data.legalEntityId,
-      sourceRulesetId: data.sourceRulesetId,
-      newVersion: data.newVersion,
-      effectiveFrom: data.effectiveFrom,
-      effectiveTo: data.effectiveTo,
-    }),
+    toSerializableRuleset(
+      await cloneGenericRulesetCore({
+        supabase: context.supabase as any,
+        businessId: data.businessId,
+        legalEntityId: data.legalEntityId,
+        sourceRulesetId: data.sourceRulesetId,
+        newVersion: data.newVersion,
+        effectiveFrom: data.effectiveFrom,
+        effectiveTo: data.effectiveTo,
+      }),
+    ),
   );
 
 export const activateGenericRulesetFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => RulesetIdInputSchema.parse(raw))
   .handler(async ({ data, context }) =>
-    activateGenericRulesetCore({
-      supabase: context.supabase as any,
-      businessId: data.businessId,
-      legalEntityId: data.legalEntityId,
-      rulesetId: data.rulesetId,
-    }),
+    toSerializableRuleset(
+      await activateGenericRulesetCore({
+        supabase: context.supabase as any,
+        businessId: data.businessId,
+        legalEntityId: data.legalEntityId,
+        rulesetId: data.rulesetId,
+      }),
+    ),
   );
 
 export const retireOrCloseGenericRulesetFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => RetireOrCloseInputSchema.parse(raw))
   .handler(async ({ data, context }) =>
-    retireOrCloseGenericRulesetCore({
-      supabase: context.supabase as any,
-      businessId: data.businessId,
-      legalEntityId: data.legalEntityId,
-      rulesetId: data.rulesetId,
-      action: data.action,
-      effectiveTo: data.effectiveTo,
-    }),
+    toSerializableRuleset(
+      await retireOrCloseGenericRulesetCore({
+        supabase: context.supabase as any,
+        businessId: data.businessId,
+        legalEntityId: data.legalEntityId,
+        rulesetId: data.rulesetId,
+        action: data.action,
+        effectiveTo: data.effectiveTo,
+      }),
+    ),
   );
 
 export const deleteGenericRulesetDraftFn = createServerFn({ method: "POST" })

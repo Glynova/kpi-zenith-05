@@ -802,7 +802,7 @@ function EmployeePayslipManagementPage() {
     let html: string;
     if (usesMultiCountryTemplate) {
       html = renderPayslipDocumentHtml({
-        documentTitle: `Payslips ${startDate} to ${endDate}`,
+        title: `Payslips ${startDate} to ${endDate}`,
         slips: rowsToPrint.map((r) => {
           const orchestrated = orchestratedByStaffId[r.staffId];
           const entity = state.payrollContexts?.[r.staffId]?.legalEntity;
@@ -824,7 +824,7 @@ function EmployeePayslipManagementPage() {
             allowanceLabel: r.allowanceLabel,
             allowanceAmount: r.additionAmount,
             grossEarnings: r.grossEarnings,
-            otherDeductionLabel: r.deductionLabel,
+            otherDeductionLabel: r.otherDeductionLabel,
             otherDeductions: r.deductionAmount,
             totalDeductions: r.totalDeductions,
             netTakeHomePay: r.netTakeHomePay,

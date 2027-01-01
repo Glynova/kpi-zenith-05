@@ -178,6 +178,10 @@ export function ImageUpload({
         toast.success("Image attached");
         return;
       }
+      if (!businessId) {
+        toast.error("Select a business first");
+        return;
+      }
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
       const safePrefix = pathPrefix ? `${pathPrefix.replace(/[^a-zA-Z0-9_-]/g, "")}-` : "";
       const path = `${businessId}/${safePrefix}${crypto.randomUUID()}.${ext}`;

@@ -151,9 +151,9 @@ export function GenericRulesetsPanel({
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await listGenericRulesetsFn({
+      const res = (await listGenericRulesetsFn({
         data: { businessId, legalEntityId },
-      });
+      })) as { rulesets: StatutoryRulesetRecord[] };
       setRulesets(res.rulesets);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Could not load payroll rules.");

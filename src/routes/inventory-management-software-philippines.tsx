@@ -10,7 +10,7 @@ export const Route = createFileRoute("/inventory-management-software-philippines
       description:
         "Offline-first POS, FIFO/AVCO inventory tracking, payroll, and BIR CAS-ready sales journals built for Philippine retail and F&B businesses.",
       path: "/inventory-management-software-philippines",
-      jsonLd: [buildFaqPageSchema(PHILIPPINES_SEO_FAQS)],
+      structuredData: [buildFaqPageSchema(PHILIPPINES_SEO_FAQS)],
     }),
   }),
   component: PhilippinesLandingPage,

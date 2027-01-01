@@ -119,7 +119,7 @@ export const resolvePublicPartnerReferral = createServerFn({ method: "GET" })
     }
 
     const { supabase } = await import("@/integrations/supabase/client");
-    const { data: rows, error } = await supabase.rpc("resolve_public_partner_referral", {
+    const { data: rows, error } = await (supabase.rpc as any)("resolve_public_partner_referral", {
       _key: clean,
       _is_root: Boolean(data.isRootPath),
     });
@@ -192,7 +192,7 @@ export const recordReferralClick = createServerFn({ method: "POST" })
     const cleanKey = data.code.trim().replace(/^@+/, "").toLowerCase();
     const visitorHash = await referralVisitorHash(cleanKey, clickDay, visitorIdentity);
     const { supabase } = await import("@/integrations/supabase/client");
-    const { data: rows, error } = await supabase.rpc("record_partner_referral_click", {
+    const { data: rows, error } = await (supabase.rpc as any)("record_partner_referral_click", {
       _key: data.code,
       _landing_path: data.landingPath,
       _referrer: data.referrer,
@@ -248,7 +248,7 @@ export const attachReferralToBusiness = createServerFn({ method: "POST" })
       return { attributed: true as const, partner: partner.display_name as string };
     }
 
-    const { data: rows, error } = await context.supabase.rpc(
+    const { data: rows, error } = await (context.supabase.rpc as any)(
       "attach_partner_referral_to_business",
       {
         _business_id: data.businessId,
@@ -546,7 +546,7 @@ export const getPartnerDashboard = createServerFn({ method: "GET" })
       }
     }
     if (!rawSchedule) {
-      const { data: rpcValue, error: rpcError } = await supabase.rpc(
+      const { data: rpcValue, error: rpcError } = await (supabase.rpc as any)(
         "get_affiliate_payout_schedule",
       );
       if (!rpcError && rpcValue && typeof rpcValue === "object") {
@@ -584,7 +584,7 @@ export const getPartnerDashboard = createServerFn({ method: "GET" })
         businesses = b ?? [];
         subscriptions = s ?? [];
       } else {
-        const { data: rpcRows } = await supabase.rpc("get_my_referred_businesses");
+        const { data: rpcRows } = await (supabase.rpc as any)("get_my_referred_businesses");
         if (Array.isArray(rpcRows)) {
           businesses = rpcRows.map((row) => ({
             id: row.business_id,
@@ -664,7 +664,7 @@ export const updatePartnerReferralSlug = createServerFn({ method: "POST" })
       return { ok: true as const, referralSlug: saved.referralSlug };
     }
 
-    const { data: updatedSlug, error: rpcError } = await context.supabase.rpc(
+    const { data: updatedSlug, error: rpcError } = await (context.supabase.rpc as any)(
       "update_my_partner_referral_slug",
       { _slug: check.slug },
     );

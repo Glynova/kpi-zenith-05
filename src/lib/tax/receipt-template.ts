@@ -829,6 +829,7 @@ export type ReceiptSaleSource = {
   cashGiven?: number;
   changeGiven?: number;
   gcashRef?: string;
+  walletAccountName?: string;
   orderType?: OrderFulfillmentType;
   orderTypeLabel?: string;
   tableLabel?: string;

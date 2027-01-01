@@ -1,3 +1,5 @@
+import type { UseNavigateResult } from "@tanstack/react-router";
+
 const NAV_HISTORY_STORAGE_KEY = "daraven-nav-history-v1";
 const MAX_HISTORY_ENTRIES = 30;
 const DEFAULT_BACK_FALLBACK = "/dashboard";
@@ -13,7 +15,7 @@ type LocationLike = {
   href?: string;
 };
 
-type NavigateFn = (opts: { href?: string; to?: never }) => unknown;
+type NavigateFn = (opts: Parameters<UseNavigateResult<string>>[0]) => unknown;
 
 const EXCLUDED_EXACT_PATHS = new Set([
   "/auth",
