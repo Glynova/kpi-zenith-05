@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { LegalPage } from "@/components/legal-page";
+import { LegalPage, type LegalSection } from "@/components/legal-page";
 import {
   LEGAL_ADDRESS,
   LEGAL_ENTITY_NAME,
@@ -10,16 +10,54 @@ import {
   TERMS_EFFECTIVE,
   TERMS_VERSION,
 } from "@/lib/legal";
-import { buildPublicPageHead } from "@/lib/seo";
+
+const SECTIONS: LegalSection[] = [
+  {
+    id: "acceptance",
+    title: "1. Acceptance of Terms",
+    body: (
+      <p>
+        By accessing or using {LEGAL_ENTITY_NAME} (operated by {LEGAL_PARENT_ENTITY}), you agree to
+        these Terms of Service. If you use the service on behalf of a business, you represent that
+        you have authority to bind that business to these terms.
+      </p>
+    ),
+  },
+  {
+    id: "accounts",
+    title: "2. Accounts and Workspace Security",
+    body: (
+      <p>
+        You are responsible for maintaining the confidentiality of your account credentials and for
+        activity occurring inside your business workspace, including staff permissions and device
+        access.
+      </p>
+    ),
+  },
+  {
+    id: "subscriptions",
+    title: "3. Subscriptions and Billing",
+    body: (
+      <p>
+        Each subscription covers one business workspace and begins with a 14-day free trial where
+        applicable. When a trial or subscription expires, historical records remain viewable and
+        exportable in read-only mode until renewed.
+      </p>
+    ),
+  },
+  {
+    id: "contact",
+    title: "4. Contact and Venue",
+    body: (
+      <p>
+        Disputes are governed by applicable law with venue in {LEGAL_VENUE}. Questions may be sent
+        to {SUPPORT_EMAIL} or mailed to {LEGAL_ADDRESS}.
+      </p>
+    ),
+  },
+];
 
 export const Route = createFileRoute("/terms")({
-  head: () => ({
-    ...buildPublicPageHead({
-      title: `Terms and Conditions | ${LEGAL_ENTITY_NAME}`,
-      description: `Terms and Conditions governing use of ${LEGAL_ENTITY_NAME} ERP & POS.`,
-      path: "/terms",
-    }),
-  }),
   component: TermsPage,
 });
 
@@ -27,74 +65,18 @@ function TermsPage() {
   return (
     <LegalPage
       docKey="terms"
-      title="Terms and Conditions"
-      subtitle={`These terms govern access to ${LEGAL_ENTITY_NAME} ERP & POS, operated by ${LEGAL_PARENT_ENTITY}.`}
+      title="Terms of Service"
+      subtitle={`Rules and conditions governing your use of ${LEGAL_ENTITY_NAME} ERP & POS.`}
       effectiveDate={TERMS_EFFECTIVE}
       version={TERMS_VERSION}
-      summaryTitle="Summary"
+      summaryTitle="Key highlights"
       summaryBody={
         <p>
-          By creating an account or accessing {LEGAL_ENTITY_NAME}, you agree to these terms, our
-          All-Access subscription billing rules, and our acceptable use standards.
+          These terms cover workspace access, subscription billing (1 business per subscription),
+          read-only data retention after expiry, and contact details for {LEGAL_PARENT_ENTITY}.
         </p>
       }
-      sections={[
-        {
-          id: "acceptance",
-          title: "Acceptance of Terms",
-          body: (
-            <p>
-              Access to {LEGAL_ENTITY_NAME} is provided by {LEGAL_PARENT_ENTITY} ({LEGAL_ADDRESS}).
-              Using the workspace confirms you are authorized to bind your business to these terms.
-            </p>
-          ),
-        },
-        {
-          id: "accounts",
-          title: "Accounts & Access",
-          body: (
-            <p>
-              You are responsible for safeguarding sign-in credentials, configuring team roles, and
-              maintaining accurate business tax and compliance settings.
-            </p>
-          ),
-        },
-        {
-          id: "billing",
-          title: "Subscriptions & Billing",
-          body: (
-            <p>
-              All-Access subscriptions cover one business per plan, starting with a 14-day free
-              trial for eligible new businesses. Fees are billed per selected term and displayed
-              before checkout.
-            </p>
-          ),
-        },
-        {
-          id: "tax-compliance",
-          title: "Tax & Compliance Notice",
-          body: (
-            <p>
-              {LEGAL_ENTITY_NAME} provides configurable tax, receipt, payroll, and journal tools.
-              You remain responsible for verifying filings, registrations, and local regulatory
-              requirements with your accountant or tax authority.
-            </p>
-          ),
-        },
-        {
-          id: "venue",
-          title: "Governing Law & Contact",
-          body: (
-            <p>
-              Disputes are subject to applicable laws with venue in {LEGAL_VENUE}. Contact{" "}
-              <a className="text-[var(--dl-sky)] hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>
-                {SUPPORT_EMAIL}
-              </a>{" "}
-              for support or legal notices.
-            </p>
-          ),
-        },
-      ]}
+      sections={SECTIONS}
     />
   );
 }

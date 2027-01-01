@@ -239,7 +239,7 @@ export const COMPLIANCE_PACKS: Record<CompliancePackCode, CompliancePackDescript
     taxRegimes: [
       {
         id: "us_sales_tax",
-        label: "State & Local Sales Tax (Multi-Jurisdiction)",
+        label: "State & Local Sales Tax",
         description:
           "Configure stacked state, county, city, and special district rates for your jurisdiction.",
         taxStatus: "sales_tax_registered",
@@ -802,7 +802,7 @@ function buildEngineRegimes(country: CountryConfig): ComplianceRegimeOption[] {
     return [
       {
         id: "us_sales_tax",
-        label: `State & Local Sales Tax (${rate}%)`,
+        label: "State & Local Sales Tax",
         description:
           "Collect state and local sales tax in states where your business has nexus or permits.",
         taxStatus: "sales_tax_registered",

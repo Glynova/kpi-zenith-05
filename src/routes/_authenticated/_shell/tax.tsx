@@ -11,6 +11,7 @@ import {
   Download,
   FileCheck2,
   FileSpreadsheet,
+  Globe2,
   Landmark,
   Mail,
   Send,
@@ -41,6 +42,7 @@ import {
   Vendors1099Panel,
 } from "@/components/tax/tax-hub-panels";
 import { EJournalAuditPanel } from "@/components/tax/ejournal-audit-panel";
+import { GlobalGstPanel } from "@/components/tax/global-gst-panel";
 import { WithholdingCompliancePanel } from "@/components/tax/withholding-compliance-panel";
 import { getCountryConfig, inferCountryIsoFromProfile } from "@/data/countries";
 import { csvTextCell } from "@/lib/csv-escape";
@@ -61,7 +63,14 @@ export const Route = createFileRoute("/_authenticated/_shell/tax")({
 });
 
 type TaxHubView =
-  "hub" | "summary" | "today" | "ejournal" | "senior" | "accountant" | TaxHubTileTargetView;
+  | "hub"
+  | "summary"
+  | "today"
+  | "ejournal"
+  | "global-gst"
+  | "senior"
+  | "accountant"
+  | TaxHubTileTargetView;
 type ReportsMode = "owner" | "accountant";
 
 function renderTileIcon(iconKey: TaxHubTileDef["iconKey"]) {
@@ -341,6 +350,23 @@ function ReportsAndTaxPage() {
       <PageStage size="balanced">
         <BackHeader title={meta.title} onBack={() => setView("hub")} />
         <CasControlsAndDocsPanel />
+      </PageStage>
+    );
+  }
+
+  if (view === "global-gst") {
+    return (
+      <PageStage size="wide">
+        <BackHeader
+          title="Global GST & Indirect Tax Engine"
+          subtitle="Exact decimal registry, registrations, rate governance & accounting preview"
+          onBack={() => setView("hub")}
+        />
+        <GlobalGstPanel
+          businessId={state.businessId}
+          initialCountryCode={activeCountry.code}
+          userEmail={state.userEmail || "admin@daraven.local"}
+        />
       </PageStage>
     );
   }
@@ -791,6 +817,13 @@ function ReportsAndTaxPage() {
                   leading={<FileSpreadsheet className="size-4" />}
                   title="Monthly Tax Summary"
                   subtitle={`Live totals for ${selectedMonth} in ${activeCurrency}`}
+                  showChevron
+                />
+                <LedgerRow
+                  onClick={() => setView("global-gst")}
+                  leading={<Globe2 className="size-4" />}
+                  title="Global GST & Indirect Tax Engine"
+                  subtitle="AU, CA, IN, NZ, SG, PK, BD & non-GST guardrails (exact BigInt math)"
                   showChevron
                 />
                 <LedgerRow

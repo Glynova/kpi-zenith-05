@@ -2,110 +2,116 @@ import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Check } from "lucide-react";
 
-import {
-  PublicFooter,
-  PublicNavbar,
-  usePublicAuthSession,
-} from "@/components/landing/public-chrome";
+import { PublicFooter } from "@/components/landing/public-chrome";
+import { PublicPricingHeader } from "@/components/public-pricing-header";
 import { ALL_ACCESS_TERMS, DEFAULT_ALL_ACCESS_SLUG, type AllAccessSlug } from "@/lib/billing";
-import { LANDING_PLAN_HIGHLIGHTS, resolveLandingPricingDisplay } from "@/lib/landing-data";
-import { buildPublicPageHead } from "@/lib/seo";
+import {
+  LANDING_FAQS,
+  LANDING_PLAN_HIGHLIGHTS,
+  resolveLandingPricingDisplay,
+} from "@/lib/landing-data";
 
 export const Route = createFileRoute("/pricing")({
-  head: () => ({
-    ...buildPublicPageHead({
-      title: "Pricing — Daraven All-Access ERP & POS",
-      description:
-        "Simple All-Access pricing with a 14-day free trial. POS, FIFO/AVCO inventory, payroll, accounting, and tax compliance in one subscription.",
-      path: "/pricing",
-    }),
-  }),
   component: PricingPage,
 });
 
 function PricingPage() {
-  const { signedInEmail, openingWorkspace, handleOpenWorkspace } = usePublicAuthSession();
   const [selectedSlug, setSelectedSlug] = useState<AllAccessSlug>(DEFAULT_ALL_ACCESS_SLUG);
-
   const selectedTerm = ALL_ACCESS_TERMS.find((t) => t.slug === selectedSlug) ?? ALL_ACCESS_TERMS[0];
-  const pricing = resolveLandingPricingDisplay(selectedTerm);
+  const display = resolveLandingPricingDisplay(selectedTerm);
 
   return (
-    <div className="public-jakarta daraven-landing min-h-dvh w-full overflow-x-clip">
-      <PublicNavbar
-        signedInEmail={signedInEmail}
-        openingWorkspace={openingWorkspace}
-        onOpenWorkspace={() => void handleOpenWorkspace()}
-        activeNav="pricing"
-      />
+    <div className="public-jakarta daraven-landing flex min-h-dvh w-full flex-col overflow-x-clip bg-[var(--dl-bg)] text-[var(--dl-text)]">
+      <PublicPricingHeader />
 
-      <main className="mx-auto max-w-[1120px] px-4 py-12 sm:px-7 sm:py-16">
-        <div className="mx-auto max-w-2xl text-center">
-          <h1 className="text-3xl font-semibold leading-tight tracking-[-0.025em] text-[var(--dl-text)] sm:text-5xl">
-            One All-Access plan for your entire business
-          </h1>
-          <p className="mt-4 text-base text-[var(--dl-mute)]">
-            Every plan includes a 14-day free trial on your first business, unlimited team members,
-            and all active POS, inventory, payroll, and tax modules.
-          </p>
-        </div>
+      <main className="flex-1">
+        <section className="dl-hero-bg border-b border-[var(--dl-line)] py-12 sm:py-16 md:py-20">
+          <div className="mx-auto max-w-[960px] px-4 text-center sm:px-7">
+            <h1 className="text-3xl font-semibold leading-[1.12] tracking-[-0.025em] text-[var(--dl-text)] sm:text-4xl md:text-5xl">
+              Simple, All-Access pricing
+            </h1>
+            <p className="mx-auto mt-4 max-w-[42em] text-base leading-relaxed text-[var(--dl-mute)]">
+              One plan covering offline POS, FIFO/AVCO inventory, Commerce, Payroll, Global Tax, and
+              accounting — with unlimited team members and products.
+            </p>
 
-        <div className="mt-8 flex flex-wrap justify-center gap-2">
-          {ALL_ACCESS_TERMS.map((term) => {
-            const active = term.slug === selectedSlug;
-            return (
-              <button
-                key={term.slug}
-                type="button"
-                onClick={() => setSelectedSlug(term.slug)}
-                className={`rounded-[10px] border px-3.5 py-2 text-sm font-semibold transition ${
-                  active
-                    ? "border-[var(--dl-sky)] bg-[var(--dl-blue)] text-white"
-                    : "border-[var(--dl-line)] bg-[var(--dl-surface)] text-[var(--dl-text)] hover:border-[var(--dl-line-strong)]"
-                }`}
-              >
-                {term.label}
-                {term.discountPct > 0 ? ` (-${term.discountPct}%)` : ""}
-              </button>
-            );
-          })}
-        </div>
+            <div className="mx-auto mt-10 max-w-2xl rounded-2xl border border-[var(--dl-blue)] bg-[var(--dl-surface)] p-6 text-center sm:p-10">
+              <h2 className="text-xl font-semibold text-[var(--dl-text)] md:text-2xl">
+                Daraven All Access
+              </h2>
+              <p className="mt-1 text-sm text-[var(--dl-mute)]">
+                1 business per subscription · 14-day free trial
+              </p>
 
-        <div className="mx-auto mt-8 max-w-xl rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-6 shadow-[var(--dl-panel-shadow)] sm:p-8">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-semibold text-[var(--dl-text)]">{selectedTerm.name}</h2>
-              <p className="mt-1 text-sm text-[var(--dl-mute)]">{selectedTerm.description}</p>
-            </div>
-            <div className="text-left sm:text-right">
-              <div className="text-3xl font-bold tabular-nums text-[var(--dl-text)]">
-                {pricing.monthlyLabel}
-                <span className="text-sm font-medium text-[var(--dl-mute)]">/mo</span>
+              <div className="tabular-nums mt-5 text-4xl font-semibold leading-[1.05] text-[var(--dl-text)] sm:text-5xl">
+                {display.monthlyLabel}
+                <span className="ml-1 text-base font-medium text-[var(--dl-mute)]">/ month</span>
               </div>
-              <div className="mt-1 max-w-[240px] text-xs text-[var(--dl-mute)]">
-                {pricing.cadenceNote}
+              <p aria-live="polite" className="mt-2 min-h-[1.6em] text-sm text-[var(--dl-mute)]">
+                {display.cadenceNote}
+              </p>
+
+              <div className="mt-6 flex flex-wrap justify-center gap-2">
+                {ALL_ACCESS_TERMS.map((term) => {
+                  const active = term.slug === selectedTerm.slug;
+                  return (
+                    <button
+                      key={term.slug}
+                      type="button"
+                      onClick={() => setSelectedSlug(term.slug)}
+                      className={`min-h-10 rounded-lg border px-3.5 text-sm font-semibold transition-colors ${
+                        active
+                          ? "border-[var(--dl-blue)] bg-[var(--dl-blue)] text-white"
+                          : "border-[var(--dl-line)] bg-[var(--dl-bg)] text-[var(--dl-mute)] hover:border-[var(--dl-sky)] hover:text-[var(--dl-text)]"
+                      }`}
+                    >
+                      {term.label}
+                      {term.discountPct > 0 ? ` · -${term.discountPct}%` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <ul className="mx-auto mt-8 grid max-w-lg gap-2.5 text-left text-sm text-[var(--dl-text)]">
+                {LANDING_PLAN_HIGHLIGHTS.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <Check className="mt-0.5 size-4 shrink-0 text-[var(--dl-blue)]" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+                <Link
+                  to="/auth"
+                  className="dl-btn-pri inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-lg px-6 text-sm font-semibold"
+                >
+                  <span>Start 14-day free trial</span>
+                  <ArrowRight className="size-4" />
+                </Link>
               </div>
             </div>
           </div>
+        </section>
 
-          <ul className="mt-6 space-y-2.5 border-t border-[var(--dl-line)] pt-6 text-sm text-[var(--dl-text)]">
-            {LANDING_PLAN_HIGHLIGHTS.map((item) => (
-              <li key={item} className="flex items-start gap-2.5">
-                <Check className="mt-0.5 size-4 shrink-0 text-[var(--dl-sky)]" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-
-          <Link
-            to="/auth"
-            search={{ mode: "signup", plan: selectedTerm.slug }}
-            className="dl-btn-pri mt-7 h-12 w-full px-5 text-sm"
-          >
-            <span>Start 14-day free trial</span>
-            <ArrowRight className="size-4" />
-          </Link>
-        </div>
+        <section className="py-12 sm:py-16">
+          <div className="mx-auto max-w-[780px] px-4 sm:px-7">
+            <h2 className="text-center text-2xl font-semibold text-[var(--dl-text)] md:text-3xl">
+              Frequently asked questions
+            </h2>
+            <div className="mt-8 space-y-4">
+              {LANDING_FAQS.map((faq) => (
+                <div
+                  key={faq.question}
+                  className="rounded-2xl border border-[var(--dl-line)] bg-[var(--dl-surface)] p-5 sm:p-6"
+                >
+                  <h3 className="text-base font-semibold text-[var(--dl-text)]">{faq.question}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--dl-mute)]">{faq.answer}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       </main>
 
       <PublicFooter />

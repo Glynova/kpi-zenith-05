@@ -67,6 +67,7 @@ import { createDefaultBusinessTaxProfile } from "@/lib/tax/packs";
 import { loadBusinessTaxWorkspace, saveBusinessTaxProfile } from "@/lib/tax/service";
 import { createBlankUsTaxSettings, type UsTenantTaxSettings } from "@/lib/tax/us-sales-tax";
 import { loadUsTenantTaxSettings, saveUsTenantTaxSettings } from "@/lib/tax/us-sales-tax.service";
+import { getTaxModule } from "@/lib/tax/gst";
 import type { BusinessTaxProfile } from "@/lib/tax/types";
 import { listDocumentSeries, upsertDocumentSeries } from "@/lib/unified-sales.service";
 import { cn } from "@/lib/utils";
@@ -107,6 +108,7 @@ export function StoreTaxSetupHub({
   const [complianceOpen, setComplianceOpen] = useState(false);
   const [previewExpandedMobile, setPreviewExpandedMobile] = useState(false);
   const [atcDrawerOpen, setAtcDrawerOpen] = useState(false);
+  const [degradedDetailsOpen, setDegradedDetailsOpen] = useState(false);
 
   // Sync external tab prop changes
   useEffect(() => {
@@ -949,24 +951,86 @@ export function StoreTaxSetupHub({
       {taxQuery.data?.degradedTables && taxQuery.data.degradedTables.length > 0 && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-foreground"
+          className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-foreground"
         >
-          <div className="flex min-w-0 items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span className="leading-relaxed">
-              Some accounting or history records could not be loaded right now. You can still view
-              and update your Store Profile.
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="min-w-0 space-y-0.5">
+                <span className="block leading-relaxed">
+                  Some accounting or history records could not be loaded right now (
+                  <span className="font-mono font-semibold tabular-nums">
+                    {taxQuery.data.degradedTables.length}
+                  </span>{" "}
+                  affected). You can still view and update your Store Profile.
+                </span>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                aria-expanded={degradedDetailsOpen}
+                onClick={() => setDegradedDetailsOpen((prev) => !prev)}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-amber-500/30 bg-card/80 px-3 text-xs font-medium text-foreground hover:bg-card"
+              >
+                {degradedDetailsOpen ? (
+                  <>
+                    Hide details
+                    <ChevronUp className="size-3.5" />
+                  </>
+                ) : (
+                  <>
+                    Show details
+                    <ChevronDown className="size-3.5" />
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={taxQuery.isFetching}
+                onClick={() => void taxQuery.refetch()}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-60"
+              >
+                <RefreshCw className={cn("size-3.5", taxQuery.isFetching && "animate-spin")} />
+                Retry
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            disabled={taxQuery.isFetching}
-            onClick={() => void taxQuery.refetch()}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-60"
-          >
-            <RefreshCw className={cn("size-3.5", taxQuery.isFetching && "animate-spin")} />
-            Retry
-          </button>
+
+          {degradedDetailsOpen && (
+            <div className="space-y-1.5 border-t border-amber-500/20 pt-2.5">
+              {(taxQuery.data.degradedDetails && taxQuery.data.degradedDetails.length > 0
+                ? taxQuery.data.degradedDetails
+                : taxQuery.data.degradedTables.map((table) => ({
+                    table,
+                    label: table.replace(/_/g, " "),
+                    code: "UNAVAILABLE",
+                    category: "query_error" as const,
+                    message: "This dataset could not be loaded.",
+                  }))
+              ).map((item) => (
+                <div
+                  key={item.table}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card/80 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-foreground">{item.label}</span>{" "}
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      ({item.table})
+                    </span>
+                    <p className="text-[11px] text-muted-foreground">{item.message}</p>
+                  </div>
+                  <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-amber-800 dark:text-amber-300">
+                    {item.code}
+                  </span>
+                </div>
+              ))}
+              <p className="pt-1 text-[11px] text-muted-foreground">
+                If you see <span className="font-mono font-semibold">42501</span> on live Supabase,
+                verify table SELECT grants and RLS policies in your Supabase SQL Editor.
+              </p>
+            </div>
+          )}
         </div>
       )}
 
@@ -1143,6 +1207,51 @@ export function StoreTaxSetupHub({
                   {activeCompliance.statutorySummary}
                 </div>
               )}
+
+              {activeCountry.code !== "US" &&
+                (() => {
+                  const mod = getTaxModule(activeCountry.code);
+                  if (!mod) return null;
+                  const d = mod.definition;
+                  return (
+                    <div className="rounded-xl border border-border bg-card p-3.5 text-xs leading-relaxed">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                          <Globe2 className="size-3.5 text-primary" />
+                          <span>
+                            {d.flag} {d.countryName}: {d.configurationTitle}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] font-semibold text-primary">
+                          {d.isGstPrimary ? "Global GST Registry" : d.primaryRegime.toUpperCase()}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-muted-foreground">
+                        <strong className="text-foreground">{d.officialTaxTerminology}</strong> ·{" "}
+                        {d.taxAuthority.name} ({d.taxAuthority.acronym}) · Invoice:{" "}
+                        {d.invoiceRequirements.documentTitle}
+                      </p>
+                      <p className="mt-1 text-muted-foreground">{d.registrationThresholdNote}</p>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <a
+                          href={d.taxAuthority.officialUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-medium text-primary hover:underline"
+                        >
+                          Official source ({d.taxAuthority.lastVerifiedAt})
+                        </a>
+                        <a
+                          href="/tax"
+                          className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                        >
+                          Open Global Tax Engine
+                          <ArrowRight className="size-3" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {activeCountry.code === "US" && (
                 <UsSalesTaxSetupPanel

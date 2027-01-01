@@ -141,4 +141,39 @@ describe("loadBusinessTaxWorkspace resilience", () => {
       code: "42501",
     });
   });
+
+  it("emits sanitized degradedDetails with friendly labels and safe codes", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const client = createFakeClient({
+        business_tax_profiles: { data: [], error: null },
+        journal_entries: {
+          data: null,
+          error: { code: "42501", message: "permission denied for table journal_entries" },
+        },
+        document_tax_snapshots: () => Promise.reject(new Error("document_tax_snapshots timed out")),
+      });
+
+      const workspace = await loadBusinessTaxWorkspace("biz-diag", client);
+      expect(workspace.degradedDetails).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            table: "journal_entries",
+            label: "Journal Entries",
+            code: "42501",
+            category: "permission",
+          }),
+          expect.objectContaining({
+            table: "document_tax_snapshots",
+            label: "Tax Snapshots",
+            code: "TIMEOUT",
+            category: "timeout",
+          }),
+        ]),
+      );
+      expect(workspace.degradedTables).not.toContain("secondary_tax_tables");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });
