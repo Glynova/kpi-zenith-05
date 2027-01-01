@@ -27,6 +27,17 @@ export function parseCallbackOtpParams(search: string): {
   return { tokenHash, type: rawType as SupportedOtpType };
 }
 
+export function isRecoveryCallbackUrl(search: string, hash = ""): boolean {
+  const cleanSearch = search.startsWith("?") ? search.slice(1) : search;
+  const searchParams = new URLSearchParams(cleanSearch);
+  if (searchParams.get("type")?.trim().toLowerCase() === "recovery") return true;
+
+  const cleanHash = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (!cleanHash) return false;
+  const hashParams = new URLSearchParams(cleanHash);
+  return hashParams.get("type")?.trim().toLowerCase() === "recovery";
+}
+
 export type CheckEmailSearch = {
   email?: string;
   purpose?: "signup" | "reset";

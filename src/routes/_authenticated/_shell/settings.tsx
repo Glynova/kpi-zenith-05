@@ -38,7 +38,7 @@ import {
   DEFAULT_RECEIPT_FOOTER_SUGGESTION,
   getLegalDetailsSummaryForPack,
 } from "@/lib/tax/receipt-template";
-import { loadBusinessTaxWorkspace } from "@/lib/tax/service";
+import { loadBusinessTaxWorkspace, loadStoreTaxSetupProfile } from "@/lib/tax/service";
 import { resolveCountryPackVariant } from "@/lib/tax/packs";
 import {
   connectBluetoothThermalPrinter,
@@ -131,11 +131,26 @@ function SettingsPage() {
   const [busy, setBusy] = useState(false);
 
   const qc = useQueryClient();
+  const { data: storeTaxProfile } = useQuery({
+    queryKey: ["store-tax-profile", state.businessId],
+    enabled: !!state.businessId && (sub === "menu" || sub === "entities"),
+    staleTime: 2 * 60_000,
+    queryFn: () => loadStoreTaxSetupProfile(state.businessId!),
+  });
   const { data: taxWorkspace } = useQuery({
     queryKey: ["tax-workspace", state.businessId],
-    enabled: !!state.businessId && (sub === "menu" || sub === "printer"),
+    enabled: !!state.businessId && sub === "printer",
     queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
+  const activeTaxProfile = storeTaxProfile?.profile ?? taxWorkspace?.profile;
+  const prefetchStoreTaxProfile = () => {
+    if (!state.businessId) return;
+    void qc.prefetchQuery({
+      queryKey: ["store-tax-profile", state.businessId],
+      staleTime: 2 * 60_000,
+      queryFn: () => loadStoreTaxSetupProfile(state.businessId!),
+    });
+  };
   const {
     data: legalEntities = [],
     error: legalEntitiesError,
@@ -192,10 +207,10 @@ function SettingsPage() {
   useEffect(() => {
     if (!canAutoSyncEntities || !state.businessId) return;
 
-    const sourceLegalName = taxWorkspace?.profile?.legalEntityName?.trim() || state.shopName;
+    const sourceLegalName = activeTaxProfile?.legalEntityName?.trim() || state.shopName;
     const sourceCountry =
       sanitizeIsoCountryCode(state.country) ??
-      sanitizeIsoCountryCode(taxWorkspace?.profile?.countryCode);
+      sanitizeIsoCountryCode(activeTaxProfile?.countryCode);
     const sourceCurrency = state.currencyCode || null;
 
     const plan = planDefaultLegalEntitySync(
@@ -248,8 +263,8 @@ function SettingsPage() {
     state.country,
     state.currencyCode,
     state.shopName,
-    taxWorkspace?.profile?.countryCode,
-    taxWorkspace?.profile?.legalEntityName,
+    activeTaxProfile?.countryCode,
+    activeTaxProfile?.legalEntityName,
   ]);
 
   if (loading || redirectTargetTab) {
@@ -342,7 +357,7 @@ function SettingsPage() {
             fallbackBusinessName={state.shopName}
             fallbackCountry={
               sanitizeIsoCountryCode(state.country) ??
-              sanitizeIsoCountryCode(taxWorkspace?.profile?.countryCode)
+              sanitizeIsoCountryCode(activeTaxProfile?.countryCode)
             }
             fallbackCurrency={state.currency}
             onEntitiesChanged={(rows) => {
@@ -847,51 +862,57 @@ function SettingsPage() {
             Shop &amp; hardware
           </h2>
           <GroupCard>
-            <ListRow
-              onClick={() =>
-                void navigate({
-                  to: "/settings/store-tax" as never,
-                  search: { tab: "profile" } as never,
-                })
-              }
-              leading={
-                <ShopLogoBadge
-                  logoUrl={state.businessLogoUrl}
-                  name={state.shopName || "My Shop"}
-                  size="md"
-                />
-              }
-              title="Store & Tax Setup"
-              subtitle={(() => {
-                const profile = taxWorkspace?.profile;
-                if (profile) {
-                  const summary = getLegalDetailsSummaryForPack(profile);
-                  const firstId = summary.taxIds[0];
-                  return `Profile, receipts, numbering & local rules · ${
-                    firstId ? `${firstId.label} ${firstId.value}` : summary.countryName
-                  }`;
+            <div
+              onMouseEnter={prefetchStoreTaxProfile}
+              onFocus={prefetchStoreTaxProfile}
+              onTouchStart={prefetchStoreTaxProfile}
+            >
+              <ListRow
+                onClick={() =>
+                  void navigate({
+                    to: "/settings/store-tax" as never,
+                    search: { tab: "profile" } as never,
+                  })
                 }
-                return "Profile, receipts, numbering & local compliance";
-              })()}
-              trailing={(() => {
-                const profile = taxWorkspace?.profile;
-                if (profile) {
-                  const variant = resolveCountryPackVariant(
-                    profile.countryCode,
-                    profile.taxStatus,
-                    profile,
-                  );
-                  return (
-                    <StatusPill tone="slate">
-                      {profile.countryCode === "XX" ? "Global" : profile.countryCode} ·{" "}
-                      {variant.statusLabel}
-                    </StatusPill>
-                  );
+                leading={
+                  <ShopLogoBadge
+                    logoUrl={state.businessLogoUrl}
+                    name={state.shopName || "My Shop"}
+                    size="md"
+                  />
                 }
-                return undefined;
-              })()}
-              showChevron
-            />
+                title="Store & Tax Setup"
+                subtitle={(() => {
+                  const profile = activeTaxProfile;
+                  if (profile) {
+                    const summary = getLegalDetailsSummaryForPack(profile);
+                    const firstId = summary.taxIds[0];
+                    return `Profile, receipts, numbering & local rules · ${
+                      firstId ? `${firstId.label} ${firstId.value}` : summary.countryName
+                    }`;
+                  }
+                  return "Profile, receipts, numbering & local compliance";
+                })()}
+                trailing={(() => {
+                  const profile = activeTaxProfile;
+                  if (profile) {
+                    const variant = resolveCountryPackVariant(
+                      profile.countryCode,
+                      profile.taxStatus,
+                      profile,
+                    );
+                    return (
+                      <StatusPill tone="slate">
+                        {profile.countryCode === "XX" ? "Global" : profile.countryCode} ·{" "}
+                        {variant.statusLabel}
+                      </StatusPill>
+                    );
+                  }
+                  return undefined;
+                })()}
+                showChevron
+              />
+            </div>
             <ListRow
               onClick={() => setSub("entities")}
               leading={

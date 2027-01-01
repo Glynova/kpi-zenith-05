@@ -24,6 +24,7 @@ import {
 } from "@/lib/offline-store";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { isRecoveryCallbackUrl } from "@/lib/auth-flow-helpers";
 import { clearNavigationHistory, recordNavigationVisit } from "@/lib/nav-history";
 
 const CHUNK_RELOAD_STORAGE_KEY = "daraven-chunk-reload-at";
@@ -311,7 +312,23 @@ function RootComponent() {
   }, [router]);
 
   useEffect(() => {
+    const pathname = window.location.pathname;
+    if (
+      pathname !== "/reset-password" &&
+      pathname !== "/auth/callback" &&
+      isRecoveryCallbackUrl(window.location.search, window.location.hash)
+    ) {
+      window.location.replace(`/reset-password${window.location.search}${window.location.hash}`);
+      return;
+    }
+
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") {
+        if (window.location.pathname !== "/reset-password") {
+          void router.navigate({ to: "/reset-password", replace: true });
+        }
+        return;
+      }
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       if (event === "SIGNED_IN" && session) {
         const marker = "daraven-login-logged";

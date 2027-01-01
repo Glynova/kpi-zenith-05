@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { Check, Coffee, Globe2, ShoppingBag, Sparkles, Truck, Wrench } from "lucide-react";
 import { toast } from "sonner";
@@ -107,6 +107,7 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
     createBlankUsTaxSettings(""),
   );
   const [saving, setSaving] = useState(false);
+  const submittingRef = useRef(false);
 
   const selectedCountry = useMemo(
     () => (countryIso ? getCountryEntry(countryIso) : null),
@@ -132,6 +133,7 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
   }
 
   async function finishSetup() {
+    if (submittingRef.current) return;
     if (!shopName.trim()) {
       toast.error("Please enter your shop name.");
       setStep(1);
@@ -154,6 +156,7 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
       return;
     }
 
+    submittingRef.current = true;
     setSaving(true);
     try {
       const setupResult = await completeOnboardingSetup({
@@ -191,16 +194,17 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
           isNewBusiness
             ? needsTinLater
               ? "New business created! Add your Tax ID (TIN) anytime in Settings > Tax."
-              : "New business created! Take a quick tour of your workspace."
+              : "New business created and ready to go!"
             : needsTinLater
               ? "Your shop is set up! Add your Tax ID (TIN) anytime in Settings > Tax."
-              : "Your shop is set up! Take a quick tour of your workspace.",
+              : "Your shop is set up and ready to go!",
         );
       }
-      navigate({ to: "/tour", replace: true });
+      navigate({ to: "/dashboard", replace: true });
     } catch (err) {
       toast.error(extractErrorMessage(err, "Could not save shop setup."));
     } finally {
+      submittingRef.current = false;
       setSaving(false);
     }
   }

@@ -171,14 +171,30 @@ function greetingForHour() {
 
 function HomeDashboardPage() {
   const navigate = useNavigate();
-  const { state, loading, t, formatPhp } = useShopStore();
+  const { state, loading, t, formatPhp, saveShopSettings } = useShopStore();
   const { isOnline } = usePwa();
   const [greeting, setGreeting] = useState("Hello");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [tourDismissed, setTourDismissed] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setTourDismissed(false);
+  }, [state.businessId]);
+
+  const showTourBanner =
+    Boolean(state.businessId) &&
+    state.onboardingCompleted &&
+    !state.tourCompleted &&
+    !tourDismissed;
+
+  const dismissTourBanner = () => {
+    setTourDismissed(true);
+    void saveShopSettings({ tourCompleted: true }).catch(() => {});
+  };
 
   useEffect(() => {
     setRecentSearches(readRecentHomeSearches(state.businessId));
@@ -671,6 +687,44 @@ function HomeDashboardPage() {
           {state.shopName || "My Shop"}
         </h1>
       </div>
+
+      {/* Optional Quick Tour Banner for Newly Onboarded Shops */}
+      {showTourBanner && (
+        <div
+          role="region"
+          aria-label="Quick workspace tour"
+          className="flex flex-col gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+              <Compass className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-foreground">Your shop is ready</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Take a quick 1-minute tour to learn POS, stock tracking, and daily reports.
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2 sm:pl-2">
+            <button
+              type="button"
+              onClick={() => void navigate({ to: "/tour" })}
+              className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 sm:flex-none"
+            >
+              Take a quick tour
+            </button>
+            <button
+              type="button"
+              onClick={dismissTourBanner}
+              aria-label="Dismiss tour banner"
+              className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-border bg-card px-3 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Tablet & Desktop 2-column / Mobile stacked responsive layout */}
       <div className="grid w-full min-w-0 gap-4 sm:gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start xl:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">

@@ -8,9 +8,13 @@ const { getUserMock, getSessionMock, fromMock, hasConfiguredSupabaseEnvMock } = 
   hasConfiguredSupabaseEnvMock: vi.fn(() => true),
 }));
 
-vi.mock("@/lib/env", () => ({
-  hasConfiguredSupabaseEnv: hasConfiguredSupabaseEnvMock,
-}));
+vi.mock("@/lib/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/env")>();
+  return {
+    ...actual,
+    hasConfiguredSupabaseEnv: hasConfiguredSupabaseEnvMock,
+  };
+});
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -28,6 +32,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import {
+  isRecoveryCallbackUrl,
   normalizeCheckEmailSearch,
   normalizeNewBusinessFlag,
   parseCallbackOtpParams,
@@ -96,6 +101,18 @@ describe("parseCallbackOtpParams", () => {
     });
     expect(parseCallbackOtpParams("?token_hash=hash_789&type=unknown")).toBeNull();
     expect(parseCallbackOtpParams("?code=pkce_123")).toBeNull();
+  });
+});
+
+describe("isRecoveryCallbackUrl", () => {
+  it("detects recovery intent in query string or URL hash fragment", () => {
+    expect(isRecoveryCallbackUrl("?type=recovery&code=abc", "")).toBe(true);
+    expect(isRecoveryCallbackUrl("?token_hash=hash_123&type=recovery", "")).toBe(true);
+    expect(isRecoveryCallbackUrl("", "#access_token=tok&type=recovery")).toBe(true);
+    expect(isRecoveryCallbackUrl("?type=RECOVERY", "")).toBe(true);
+    expect(isRecoveryCallbackUrl("?type=signup&code=abc", "")).toBe(false);
+    expect(isRecoveryCallbackUrl("?code=abc", "#access_token=tok&type=magiclink")).toBe(false);
+    expect(isRecoveryCallbackUrl("", "")).toBe(false);
   });
 });
 

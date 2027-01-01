@@ -16062,8 +16062,9 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
         evictTenantCaches(queryClient, result.businessId);
         broadcastBusinessSwitch(result.businessId);
         setSelectedBusinessId(result.businessId);
-        await Promise.all([
+        void Promise.all([
           queryClient.invalidateQueries({ queryKey: ["memberships"] }),
+          queryClient.invalidateQueries({ queryKey: ["store-tax-profile"] }),
           queryClient.invalidateQueries({ queryKey: ["tax-workspace"] }),
           queryClient.invalidateQueries({ queryKey: ["subscription"] }),
           queryClient.invalidateQueries({ queryKey: ["billing-plans"] }),
@@ -16071,25 +16072,25 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           queryClient.invalidateQueries({ queryKey: ["business-settings"] }),
           queryClient.invalidateQueries({ queryKey: ["business-onboarding"] }),
         ]);
-        await Promise.all([
-          queryClient.refetchQueries({ queryKey: ["shop-workspace"] }),
-          queryClient.refetchQueries({ queryKey: ["memberships"] }),
-        ]).catch(() => {});
         return;
       }
 
       let resolvedUserId = authUser?.id ?? null;
       let resolvedUserEmail = authUser?.email ?? null;
       if (!resolvedUserId) {
-        const { data: liveUserRes } = await supabase.auth
-          .getUser()
-          .catch(() => ({ data: { user: null } }));
-        let liveUser = liveUserRes?.user ?? null;
+        const liveUserRes = await withOfflineTimeout(
+          supabase.auth.getUser(),
+          6000,
+          "Auth check timed out. Please try again.",
+        ).catch(() => ({ data: { user: null } }));
+        let liveUser = liveUserRes?.data?.user ?? null;
         if (!liveUser) {
-          const { data: liveSessionRes } = await supabase.auth
-            .getSession()
-            .catch(() => ({ data: { session: null } }));
-          liveUser = liveSessionRes?.session?.user ?? null;
+          const liveSessionRes = await withOfflineTimeout(
+            supabase.auth.getSession(),
+            4000,
+            "Session check timed out. Please try again.",
+          ).catch(() => ({ data: { session: null } }));
+          liveUser = liveSessionRes?.data?.session?.user ?? null;
         }
         if (liveUser?.id) {
           resolvedUserId = liveUser.id;
@@ -16118,26 +16119,31 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
       const setupWarnings: string[] = [];
 
       try {
-        serverRes = await completeShopSetup({
-          data: {
-            dbType,
-            shopName: cleanName,
-            country: cleanCountry,
-            countryName: input.countryName,
-            packCountryCode: input.packCountryCode,
-            taxStatus: input.taxStatus,
-            currencyCode: cleanCurrency,
-            timezone: cleanTimezone,
-            city: cleanCity,
-            multiShop: input.multiShop,
-            createNew: input.createNew,
-            businessId: !input.createNew ? state.businessId : null,
-            referralCode: storedRefForSetup ?? undefined,
-          },
-        });
+        serverRes = await withOfflineTimeout(
+          completeShopSetup({
+            data: {
+              dbType,
+              shopName: cleanName,
+              country: cleanCountry,
+              countryName: input.countryName,
+              packCountryCode: input.packCountryCode,
+              taxStatus: input.taxStatus,
+              currencyCode: cleanCurrency,
+              timezone: cleanTimezone,
+              city: cleanCity,
+              multiShop: input.multiShop,
+              createNew: input.createNew,
+              businessId: !input.createNew ? state.businessId : null,
+              referralCode: storedRefForSetup ?? undefined,
+            },
+          }),
+          15_000,
+          "Server setup timed out.",
+        );
       } catch (err) {
+        const msg = extractErrorMessage(err, "Could not save shop setup.");
         if (!isServerSetupUnavailableError(err)) {
-          throw new Error(extractErrorMessage(err, "Could not save shop setup."));
+          throw new Error(msg);
         }
       }
 
@@ -16165,32 +16171,51 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
 
         let bizId = input.createNew ? null : state.businessId;
         if (!bizId) {
-          const { data: sessionRes } = await supabase.auth.getSession();
+          const sessionRes = await withOfflineTimeout(
+            supabase.auth.getSession(),
+            5000,
+            "Session check timed out. Please try again.",
+          ).catch(() => ({ data: { session: null } }));
           const activeSession =
-            sessionRes.session ??
-            (await supabase.auth.refreshSession().catch(() => ({ data: { session: null } }))).data
-              .session;
+            sessionRes.data.session ??
+            (
+              await withOfflineTimeout(
+                supabase.auth.refreshSession(),
+                5000,
+                "Session refresh timed out.",
+              ).catch(() => ({ data: { session: null } }))
+            ).data.session;
           const verifiedUserId = activeSession?.user?.id || resolvedUserId;
           if (!verifiedUserId) {
             throw new Error("Your sign-in session expired. Please sign in again.");
           }
 
-          const createdBizId = await insertBusinessMinimalWithMembership(db, verifiedUserId, {
-            name: cleanName,
-            type: dbType,
-            country: cleanCountry,
-            currency: cleanCurrency,
-            timezone: cleanTimezone,
-            address: cleanCity || null,
-          });
+          const createdBizId = await withOfflineTimeout(
+            insertBusinessMinimalWithMembership(db, verifiedUserId, {
+              name: cleanName,
+              type: dbType,
+              country: cleanCountry,
+              currency: cleanCurrency,
+              timezone: cleanTimezone,
+              address: cleanCity || null,
+            }),
+            10_000,
+            "Creating your shop took too long. Please try again.",
+          );
           bizId = createdBizId;
 
-          await Promise.resolve(
-            callRpc("seed_business_defaults", { _business_id: createdBizId }),
-          ).catch(() => null);
-          await ensureBusinessTrialSubscription({ data: { businessId: createdBizId } }).catch(
-            () => null,
-          );
+          await Promise.all([
+            withOfflineTimeout(
+              Promise.resolve(callRpc("seed_business_defaults", { _business_id: createdBizId })),
+              5000,
+              "Seed defaults timed out",
+            ).catch(() => null),
+            withOfflineTimeout(
+              ensureBusinessTrialSubscription({ data: { businessId: createdBizId } }),
+              5000,
+              "Trial setup timed out",
+            ).catch(() => null),
+          ]);
           setLocalCart([]);
           setLocalDiscount(null);
           setLocalUiOverrides({});
@@ -16198,75 +16223,107 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           broadcastBusinessSwitch(createdBizId);
           setSelectedBusinessId(createdBizId);
         } else {
-          const { error: updErr } = await db
-            .from("businesses")
-            .update({
-              name: cleanName,
-              type: dbType,
-              country: cleanCountry,
-              currency: cleanCurrency,
-              timezone: cleanTimezone,
-              address: cleanCity || null,
-            })
-            .eq("id", bizId);
+          const { error: updErr } = await withOfflineTimeout(
+            db
+              .from("businesses")
+              .update({
+                name: cleanName,
+                type: dbType,
+                country: cleanCountry,
+                currency: cleanCurrency,
+                timezone: cleanTimezone,
+                address: cleanCity || null,
+              })
+              .eq("id", bizId),
+            10_000,
+            "Updating shop details took too long. Please try again.",
+          );
           if (updErr) {
             throw new Error(extractErrorMessage(updErr, "Could not update shop details."));
           }
         }
 
         const preset = defaultsForType(dbType);
-        const { data: existingSettings } = await db
-          .from("business_settings")
-          .select("extra")
-          .eq("business_id", bizId)
-          .maybeSingle();
-        const prevExtra =
-          existingSettings?.extra && typeof existingSettings.extra === "object"
-            ? (existingSettings.extra as Record<string, unknown>)
-            : {};
-        const mergedExtra = {
-          ...prevExtra,
-          tour_completed: existingSettings ? (prevExtra.tour_completed ?? false) : false,
+        const upsertSettingsTask = async () => {
+          const { data: existingSettings } = await db
+            .from("business_settings")
+            .select("extra")
+            .eq("business_id", bizId)
+            .maybeSingle();
+          const prevExtra =
+            existingSettings?.extra && typeof existingSettings.extra === "object"
+              ? (existingSettings.extra as Record<string, unknown>)
+              : {};
+          const mergedExtra = {
+            ...prevExtra,
+            tour_completed: existingSettings ? (prevExtra.tour_completed ?? false) : false,
+          };
+
+          const { error: settingsErr } = await db.from("business_settings").upsert(
+            {
+              business_id: bizId,
+              ...DEFAULT_SETTINGS,
+              ...preset,
+              track_locations: false,
+              enable_stock_transfers: false,
+              tax_name: taxName,
+              tax_rate: taxRate,
+              tax_inclusive: taxInclusive,
+              extra: mergedExtra,
+            },
+            { onConflict: "business_id" },
+          );
+          if (settingsErr) {
+            throw new Error(extractErrorMessage(settingsErr, "Could not save shop settings."));
+          }
         };
 
-        const { error: settingsErr } = await db.from("business_settings").upsert(
-          {
-            business_id: bizId,
-            ...DEFAULT_SETTINGS,
-            ...preset,
-            track_locations: false,
-            enable_stock_transfers: false,
-            tax_name: taxName,
-            tax_rate: taxRate,
-            tax_inclusive: taxInclusive,
-            extra: mergedExtra,
-          },
-          { onConflict: "business_id" },
-        );
-        if (settingsErr) {
-          throw new Error(extractErrorMessage(settingsErr, "Could not save shop settings."));
-        }
-
-        const { error: compErr } = await db.from("business_compliance").upsert(
-          {
-            business_id: bizId,
-            jurisdiction: input.packCountryCode,
-            legal_name: cleanName,
-            is_vat_registered: isPhVat,
-            vat_registration_type: complianceVatType,
-            business_address: cleanCity || null,
-            base_currency: cleanCurrency,
-            timezone: cleanTimezone,
-          },
-          { onConflict: "business_id" },
-        );
-        if (compErr) {
-          if (isMissingSchemaTableError(compErr, "business_compliance")) {
-            setupWarnings.push(MISSING_COMPLIANCE_TABLE_WARNING);
-          } else {
-            throw new Error(extractErrorMessage(compErr, "Could not save compliance settings."));
+        const upsertComplianceTask = async () => {
+          const { error: compErr } = await db.from("business_compliance").upsert(
+            {
+              business_id: bizId,
+              jurisdiction: input.packCountryCode,
+              legal_name: cleanName,
+              is_vat_registered: isPhVat,
+              vat_registration_type: complianceVatType,
+              business_address: cleanCity || null,
+              base_currency: cleanCurrency,
+              timezone: cleanTimezone,
+            },
+            { onConflict: "business_id" },
+          );
+          if (compErr) {
+            if (isMissingSchemaTableError(compErr, "business_compliance")) {
+              setupWarnings.push(MISSING_COMPLIANCE_TABLE_WARNING);
+            } else {
+              throw new Error(extractErrorMessage(compErr, "Could not save compliance settings."));
+            }
           }
-        }
+        };
+
+        const ensureWarehouseTask = async () => {
+          const { data: whRows, error: whReadErr } = await db
+            .from("warehouses")
+            .select("id")
+            .eq("business_id", bizId)
+            .limit(1);
+          if (whReadErr) {
+            throw new Error(extractErrorMessage(whReadErr, "Could not verify default location."));
+          }
+          if (!whRows?.length) {
+            const { error: whErr } = await db.from("warehouses").insert({
+              business_id: bizId,
+              name: cleanName,
+              location: cleanCity || null,
+              type: "store",
+              is_default: true,
+              is_active: true,
+            });
+            if (whErr) {
+              throw new Error(extractErrorMessage(whErr, "Could not create default location."));
+            }
+          }
+        };
 
         const defaultTaxProfile = createDefaultBusinessTaxProfile(bizId, {
           countryCode: input.packCountryCode,
@@ -16282,80 +16339,79 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
               }
             : {}),
         });
-        await saveBusinessTaxProfile(defaultTaxProfile, null, resolvedUserEmail, {
-          currencyCode: cleanCurrency,
-          timezone: cleanTimezone,
-          skipSubscriptionGuard: true,
-        });
 
-        const { data: whRows, error: whReadErr } = await db
-          .from("warehouses")
-          .select("id")
-          .eq("business_id", bizId)
-          .limit(1);
-        if (whReadErr) {
-          throw new Error(extractErrorMessage(whReadErr, "Could not verify default location."));
-        }
-        if (!whRows?.length) {
-          const { error: whErr } = await db.from("warehouses").insert({
-            business_id: bizId,
-            name: cleanName,
-            location: cleanCity || null,
-            type: "store",
-            is_default: true,
-            is_active: true,
-          });
-          if (whErr) {
-            throw new Error(extractErrorMessage(whErr, "Could not create default location."));
+        const markOnboardingTask = async () => {
+          const { error: onbErr } = await db.from("business_onboarding").upsert(
+            {
+              business_id: bizId,
+              completed: true,
+              completed_at: new Date().toISOString(),
+              current_step: 2,
+            },
+            { onConflict: "business_id" },
+          );
+          if (onbErr) {
+            throw new Error(extractErrorMessage(onbErr, "Could not mark setup complete."));
           }
-        }
+        };
 
-        const { error: onbErr } = await db.from("business_onboarding").upsert(
-          {
-            business_id: bizId,
-            completed: true,
-            completed_at: new Date().toISOString(),
-            current_step: 2,
-          },
-          { onConflict: "business_id" },
+        await withOfflineTimeout(
+          Promise.all([
+            upsertSettingsTask(),
+            upsertComplianceTask(),
+            ensureWarehouseTask(),
+            saveBusinessTaxProfile(defaultTaxProfile, null, resolvedUserEmail, {
+              currencyCode: cleanCurrency,
+              timezone: cleanTimezone,
+              skipSubscriptionGuard: true,
+            }),
+            markOnboardingTask(),
+          ]),
+          15_000,
+          "Saving shop settings took too long. Please check your connection and try again.",
         );
-        if (onbErr) {
-          throw new Error(extractErrorMessage(onbErr, "Could not mark setup complete."));
-        }
-        // Best-effort: never block onboarding if public.legal_entities is not installed yet.
-        await ensureDefaultLegalEntityFromBusiness(db, {
-          businessId: bizId,
-          legalName: cleanName,
-          countryCode: cleanCountry,
-          currencyCode: cleanCurrency,
-        });
+
+        // Best-effort legal entity sync runs asynchronously so it never blocks navigation.
+        void Promise.resolve(
+          ensureDefaultLegalEntityFromBusiness(db, {
+            businessId: bizId,
+            legalName: cleanName,
+            countryCode: cleanCountry,
+            currencyCode: cleanCurrency,
+          }),
+        ).catch(() => {});
         resolvedSetupBizId = bizId;
       }
 
+      // Non-blocking referral attribution and cache invalidation so navigation to Dashboard is immediate.
       if (resolvedSetupBizId) {
-        try {
-          const [
-            { clearReferralCode, readReferralCode: getStoredRef },
-            { attachReferralToBusiness },
-          ] = await Promise.all([
-            import("@/lib/referral-storage"),
-            import("@/lib/affiliate.functions"),
-          ]);
-          const storedRef = getStoredRef() ?? storedRefForSetup;
-          if (storedRef) {
-            await attachReferralToBusiness({
-              data: { businessId: resolvedSetupBizId, code: storedRef },
-            })
-              .then(() => clearReferralCode())
-              .catch(() => {});
+        const targetBizId = resolvedSetupBizId;
+        void (async () => {
+          try {
+            const [
+              { clearReferralCode, readReferralCode: getStoredRef },
+              { attachReferralToBusiness },
+            ] = await Promise.all([
+              import("@/lib/referral-storage"),
+              import("@/lib/affiliate.functions"),
+            ]);
+            const storedRef = getStoredRef() ?? storedRefForSetup;
+            if (storedRef) {
+              await attachReferralToBusiness({
+                data: { businessId: targetBizId, code: storedRef },
+              })
+                .then(() => clearReferralCode())
+                .catch(() => {});
+            }
+          } catch {
+            /* referral attribution must never block shop setup */
           }
-        } catch {
-          /* referral attribution must never block shop setup */
-        }
+        })();
       }
 
-      await Promise.all([
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ["memberships"] }),
+        queryClient.invalidateQueries({ queryKey: ["store-tax-profile"] }),
         queryClient.invalidateQueries({ queryKey: ["tax-workspace"] }),
         queryClient.invalidateQueries({ queryKey: ["subscription"] }),
         queryClient.invalidateQueries({ queryKey: ["billing-plans"] }),
@@ -16366,10 +16422,6 @@ export function ShopStoreProvider({ children }: { children: ReactNode }) {
           ? [queryClient.invalidateQueries({ queryKey: ["legal-entities", resolvedSetupBizId] })]
           : []),
       ]);
-      await Promise.all([
-        queryClient.refetchQueries({ queryKey: ["shop-workspace"] }),
-        queryClient.refetchQueries({ queryKey: ["memberships"] }),
-      ]).catch(() => {});
       return setupWarnings.length > 0 ? { warnings: setupWarnings } : undefined;
     },
     [authUser?.id, authUser?.email, state.businessId, queryClient],

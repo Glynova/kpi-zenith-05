@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -83,11 +83,13 @@ export function SearchableCombobox({
     [options, value],
   );
 
+  const deferredQuery = useDeferredValue(query);
+
   const filtered = useMemo(() => {
-    const q = query.trim();
+    const q = deferredQuery.trim();
     if (!q) return options;
     return options.filter((opt) => filterFn(opt, q));
-  }, [options, query, filterFn]);
+  }, [options, deferredQuery, filterFn]);
 
   // Reset search and active index on open/close
   useEffect(() => {
@@ -180,7 +182,7 @@ export function SearchableCombobox({
 
   // Group rows for display headers only when not actively searching
   const groupedSections = useMemo(() => {
-    const showGroups = !query.trim() && filtered.some((o) => Boolean(o.group));
+    const showGroups = !deferredQuery.trim() && filtered.some((o) => Boolean(o.group));
     if (!showGroups) {
       return [{ label: null as string | null, items: filtered.map((opt, idx) => ({ opt, idx })) }];
     }
@@ -199,7 +201,7 @@ export function SearchableCombobox({
       }
     }
     return sections;
-  }, [filtered, query]);
+  }, [filtered, deferredQuery]);
 
   const pickerBody = (
     <>
@@ -278,10 +280,9 @@ export function SearchableCombobox({
                     role="option"
                     aria-selected={isSelected}
                     data-index={idx}
-                    onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => commitSelection(opt.value)}
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 rounded-xl px-3 text-left transition-colors",
+                      "flex w-full items-center justify-between gap-3 rounded-xl px-3 text-left transition-colors [content-visibility:auto] [contain-intrinsic-size:44px]",
                       isMobile ? "min-h-[52px] py-2" : "min-h-[42px] py-1.5",
                       isSelected
                         ? "bg-primary/10 text-foreground"

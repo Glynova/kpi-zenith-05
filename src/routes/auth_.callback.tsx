@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { BrandIdentity } from "@/components/brand-logo";
 import { GroupCard, ShopLoadingState } from "@/components/shop-ui";
 import { supabase } from "@/integrations/supabase/client";
-import { parseCallbackOtpParams } from "@/lib/auth-flow-helpers";
+import { isRecoveryCallbackUrl, parseCallbackOtpParams } from "@/lib/auth-flow-helpers";
 import { consumePendingGmailConnect, syncSessionGmailGrantToServer } from "@/lib/gmail-broker";
 import { GOOGLE_OAUTH_POPUP_MESSAGE_TYPES, parseOAuthCallbackError } from "@/lib/google-auth";
 import { isInviteToken, PENDING_INVITE_KEY } from "@/lib/invite-links";
@@ -18,7 +18,19 @@ type CallbackErrorState = {
   title: string;
   message: string;
   traceId?: string | null;
+  actionTo?: "/auth" | "/forgot-password";
+  actionLabel?: string;
 };
+
+type CallbackOutcome =
+  | { kind: "error"; error: CallbackErrorState }
+  | {
+      kind: "navigate";
+      to: string;
+      search?: Record<string, unknown>;
+      params?: Record<string, string>;
+    }
+  | { kind: "done"; statusLabel?: string };
 
 function readAndClearStoredInvite(): string | null {
   try {
@@ -43,17 +55,14 @@ function clearStoredInvite() {
 
 function CallbackHandler() {
   const navigate = useNavigate();
-  const startedRef = useRef(false);
+  const callbackPromiseRef = useRef<Promise<CallbackOutcome> | null>(null);
   const [statusLabel, setStatusLabel] = useState("Completing sign in...");
   const [errorState, setErrorState] = useState<CallbackErrorState | null>(null);
 
   useEffect(() => {
-    if (startedRef.current) return;
-    startedRef.current = true;
-
     let active = true;
 
-    const finish = async () => {
+    const finish = async (): Promise<CallbackOutcome> => {
       const search = window.location.search;
       const hash = window.location.hash;
       const params = new URLSearchParams(search);
@@ -62,6 +71,7 @@ function CallbackHandler() {
       const refParam = params.get("ref");
       const inviteParam = params.get("invite");
       const isGmailConnect = params.get("gmail_connect") === "1";
+      let isRecovery = isRecoveryCallbackUrl(search, hash);
       const oauthError = parseOAuthCallbackError(hash, search);
 
       const opener = window.opener as Window | null;
@@ -90,19 +100,14 @@ function CallbackHandler() {
             canPostToOpener = false;
           }
           if (canPostToOpener) {
-            try {
-              window.close();
-            } catch {
-              // ignore close restriction
-            }
-            if (active) {
-              setErrorState({
+            return {
+              kind: "error",
+              error: {
                 title: oauthError.title,
                 message: oauthError.message,
                 traceId: oauthError.traceId,
-              });
-            }
-            return;
+              },
+            };
           }
         }
 
@@ -119,26 +124,25 @@ function CallbackHandler() {
             canPostToOpener = false;
           }
           if (canPostToOpener) {
-            if (active) setStatusLabel("Finishing sign-in in the main window...");
             try {
               window.close();
             } catch {
               // ignore close restriction
             }
-            return;
+            return { kind: "done", statusLabel: "Finishing sign-in in the main window..." };
           }
         }
       }
 
       if (oauthError) {
-        if (active) {
-          setErrorState({
+        return {
+          kind: "error",
+          error: {
             title: oauthError.title,
             message: oauthError.message,
             traceId: oauthError.traceId,
-          });
-        }
-        return;
+          },
+        };
       }
 
       if (refParam) {
@@ -146,50 +150,81 @@ function CallbackHandler() {
       }
 
       if (!isSupabaseConfigured()) {
-        if (active) void navigate({ to: "/auth", replace: true });
-        return;
+        return { kind: "navigate", to: "/auth" };
       }
 
-      if (code) {
-        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-        if (exchangeError) {
-          const { data: sessionData } = await supabase.auth.getSession().catch(() => ({
-            data: { session: null },
-          }));
-          if (!sessionData.session) {
-            if (active) {
-              setErrorState({
-                title: "Google sign-in couldn't be completed",
-                message:
-                  exchangeError.message ||
-                  "The temporary sign-in code from Google could not be verified. Please try signing in again.",
-              });
-            }
-            return;
-          }
+      const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+        if (event === "PASSWORD_RECOVERY") {
+          isRecovery = true;
         }
-      } else {
-        const otp = parseCallbackOtpParams(search);
-        if (otp) {
-          const { error: otpError } = await supabase.auth.verifyOtp({
-            token_hash: otp.tokenHash,
-            type: otp.type,
-          });
-          if (otpError) {
+      });
+
+      try {
+        if (code) {
+          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+          if (exchangeError) {
             const { data: sessionData } = await supabase.auth.getSession().catch(() => ({
               data: { session: null },
             }));
             if (!sessionData.session) {
-              if (active) {
-                setErrorState({
-                  title: "Sign-in link couldn't be verified",
-                  message: otpError.message || "This sign-in link may have expired or been used.",
-                });
+              return {
+                kind: "error",
+                error: isRecovery
+                  ? {
+                      title: "Reset link expired or invalid",
+                      message:
+                        exchangeError.message ||
+                        "This password reset link may have expired or already been used. Request a new one to continue.",
+                      actionTo: "/forgot-password",
+                      actionLabel: "Request a new reset link",
+                    }
+                  : {
+                      title: "Google sign-in couldn't be completed",
+                      message:
+                        exchangeError.message ||
+                        "The temporary sign-in code from Google could not be verified. Please try signing in again.",
+                    },
+              };
+            }
+          }
+        } else {
+          const otp = parseCallbackOtpParams(search);
+          if (otp?.type === "recovery") {
+            isRecovery = true;
+          }
+          if (otp) {
+            const { error: otpError } = await supabase.auth.verifyOtp({
+              token_hash: otp.tokenHash,
+              type: otp.type,
+            });
+            if (otpError) {
+              const { data: sessionData } = await supabase.auth.getSession().catch(() => ({
+                data: { session: null },
+              }));
+              if (!sessionData.session) {
+                return {
+                  kind: "error",
+                  error: isRecovery
+                    ? {
+                        title: "Reset link expired or invalid",
+                        message:
+                          otpError.message ||
+                          "This password reset link may have expired or already been used. Request a new one to continue.",
+                        actionTo: "/forgot-password",
+                        actionLabel: "Request a new reset link",
+                      }
+                    : {
+                        title: "Sign-in link couldn't be verified",
+                        message:
+                          otpError.message || "This sign-in link may have expired or been used.",
+                      },
+                };
               }
-              return;
             }
           }
         }
+      } finally {
+        authSub.subscription.unsubscribe();
       }
 
       const { data: currentSession } = await supabase.auth.getSession().catch(() => ({
@@ -197,8 +232,7 @@ function CallbackHandler() {
       }));
 
       if (!currentSession.session) {
-        if (active) void navigate({ to: "/auth", replace: true });
-        return;
+        return { kind: "navigate", to: "/auth" };
       }
 
       // If COOP severed window.opener during popup auth, the session is now saved
@@ -221,30 +255,25 @@ function CallbackHandler() {
           if (syncOutcome.status === "error") {
             toast.error(syncOutcome.message);
           }
-          if (active) {
-            void navigate({
-              to: "/purchase-orders",
-              search: {
-                ...(poId ? { po: poId } : {}),
-                gmail_ready: gmailReady,
-              },
-              replace: true,
-            });
-          }
+          return {
+            kind: "navigate",
+            to: "/purchase-orders",
+            search: {
+              ...(poId ? { po: poId } : {}),
+              gmail_ready: gmailReady,
+            },
+          };
         } catch (err) {
           toast.error(err instanceof Error ? err.message : "Could not finish connecting Gmail.");
-          if (active) {
-            void navigate({
-              to: "/purchase-orders",
-              search: {
-                ...(poId ? { po: poId } : {}),
-                gmail_ready: "pending",
-              },
-              replace: true,
-            });
-          }
+          return {
+            kind: "navigate",
+            to: "/purchase-orders",
+            search: {
+              ...(poId ? { po: poId } : {}),
+              gmail_ready: "pending",
+            },
+          };
         }
-        return;
       }
 
       const inviteToken = isInviteToken(inviteParam) ? inviteParam : readAndClearStoredInvite();
@@ -252,30 +281,50 @@ function CallbackHandler() {
         if (isInviteToken(inviteParam)) {
           clearStoredInvite();
         }
-        if (active) {
-          void navigate({
-            to: "/invite/$token",
-            params: { token: inviteToken },
-            replace: true,
-          });
-        }
-        return;
+        return {
+          kind: "navigate",
+          to: "/invite/$token",
+          params: { token: inviteToken },
+        };
+      }
+
+      if (isRecovery) {
+        return { kind: "navigate", to: "/reset-password" };
       }
 
       const dest = await postAuthDestination().catch(() => "/auth" as const);
-      if (active) void navigate({ to: dest, replace: true });
+      return { kind: "navigate", to: dest };
     };
 
-    void finish().catch((err) => {
-      if (active) {
-        setErrorState({
+    if (!callbackPromiseRef.current) {
+      callbackPromiseRef.current = finish().catch((err): CallbackOutcome => ({
+        kind: "error",
+        error: {
           title: "Could not complete sign in",
           message:
             err instanceof Error
               ? err.message
               : "Something interrupted your sign-in. Please try again.",
-        });
+        },
+      }));
+    }
+
+    void callbackPromiseRef.current.then((outcome) => {
+      if (!active) return;
+      if (outcome.kind === "error") {
+        setErrorState(outcome.error);
+        return;
       }
+      if (outcome.kind === "done") {
+        if (outcome.statusLabel) setStatusLabel(outcome.statusLabel);
+        return;
+      }
+      void navigate({
+        to: outcome.to as never,
+        ...(outcome.params ? { params: outcome.params as never } : {}),
+        ...(outcome.search ? { search: outcome.search as never } : {}),
+        replace: true,
+      });
     });
 
     return () => {
@@ -306,12 +355,21 @@ function CallbackHandler() {
               </div>
             </div>
             <Link
-              to="/auth"
+              to={errorState.actionTo ?? "/auth"}
               className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
             >
-              <ArrowLeft className="size-4" />
-              <span>Back to sign in</span>
+              {errorState.actionTo === "/forgot-password" ? null : <ArrowLeft className="size-4" />}
+              <span>{errorState.actionLabel ?? "Back to sign in"}</span>
             </Link>
+            {errorState.actionTo === "/forgot-password" && (
+              <Link
+                to="/auth"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[10px] border border-border bg-card px-4 text-sm font-semibold text-foreground transition hover:bg-muted/60"
+              >
+                <ArrowLeft className="size-4" />
+                <span>Back to sign in</span>
+              </Link>
+            )}
           </GroupCard>
         </div>
       </div>

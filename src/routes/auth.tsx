@@ -223,12 +223,22 @@ function AuthPage() {
 
             {configured && (
               <div>
-                <label
-                  htmlFor="auth-password"
-                  className="mb-1.5 block text-sm font-medium text-[var(--dl-text)]"
-                >
-                  Password
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-sm font-medium text-[var(--dl-text)]"
+                  >
+                    Password
+                  </label>
+                  {mode === "signin" && (
+                    <Link
+                      to="/forgot-password"
+                      className="text-xs font-medium text-[var(--dl-sky)] hover:underline"
+                    >
+                      Forgot password?
+                    </Link>
+                  )}
+                </div>
                 <input
                   id="auth-password"
                   type="password"

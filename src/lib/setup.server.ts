@@ -181,15 +181,31 @@ const REGIME_SEED_ROWS = [
   },
 ];
 
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function ensureReferenceTaxPacks(admin: Admin) {
   try {
-    await admin
-      .from(TAX_TABLES.countryPackConfigs)
-      .upsert(PACK_SEED_ROWS, { onConflict: "country_code", ignoreDuplicates: true });
-    await admin.from(TAX_TABLES.taxRegimes).upsert(REGIME_SEED_ROWS, {
-      onConflict: "country_code,code,version",
-      ignoreDuplicates: true,
-    });
+    await Promise.all([
+      admin
+        .from(TAX_TABLES.countryPackConfigs)
+        .upsert(PACK_SEED_ROWS, { onConflict: "country_code", ignoreDuplicates: true }),
+      admin.from(TAX_TABLES.taxRegimes).upsert(REGIME_SEED_ROWS, {
+        onConflict: "country_code,code,version",
+        ignoreDuplicates: true,
+      }),
+    ]);
   } catch {
     // Tables may not exist yet on partially migrated databases; tax/service handles missing relations.
   }
@@ -322,70 +338,105 @@ export async function performServerShopSetup(
     );
     if (memErr) throw new Error(extractErrorMessage(memErr, "Could not assign shop ownership."));
 
-    try {
-      await admin.rpc("seed_business_defaults", { _business_id: bizId });
-    } catch {
-      // Non-fatal if seed_business_defaults is absent; warehouses and settings are ensured below.
-    }
-
-    await ensureTrialSubscription(admin, bizId).catch(() => null);
+    const seedDefaultsTask = Promise.resolve(
+      admin.rpc("seed_business_defaults", { _business_id: bizId }),
+    ).catch(() => null);
+    await Promise.all([
+      withTimeout(seedDefaultsTask, 5000),
+      withTimeout(
+        ensureTrialSubscription(admin, bizId).catch(() => null),
+        5000,
+      ),
+    ]);
   }
 
   const preset = defaultsForType(input.dbType);
-  const { data: existingSettings } = await admin
-    .from("business_settings")
-    .select("extra")
-    .eq("business_id", bizId)
-    .maybeSingle();
-  const prevExtra =
-    existingSettings?.extra && typeof existingSettings.extra === "object"
-      ? (existingSettings.extra as Record<string, unknown>)
-      : {};
-  const mergedExtra = {
-    ...prevExtra,
-    tour_completed: existingSettings ? (prevExtra.tour_completed ?? false) : false,
+
+  const upsertSettingsTask = async () => {
+    const { data: existingSettings } = await admin
+      .from("business_settings")
+      .select("extra")
+      .eq("business_id", bizId)
+      .maybeSingle();
+    const prevExtra =
+      existingSettings?.extra && typeof existingSettings.extra === "object"
+        ? (existingSettings.extra as Record<string, unknown>)
+        : {};
+    const mergedExtra = {
+      ...prevExtra,
+      tour_completed: existingSettings ? (prevExtra.tour_completed ?? false) : false,
+    };
+
+    const { error: settingsErr } = await admin.from("business_settings").upsert(
+      {
+        business_id: bizId,
+        ...DEFAULT_SETTINGS,
+        ...preset,
+        track_locations: false,
+        enable_stock_transfers: false,
+        tax_name: taxName,
+        tax_rate: taxRate,
+        tax_inclusive: taxInclusive,
+        extra: mergedExtra,
+      },
+      { onConflict: "business_id" },
+    );
+    if (settingsErr) {
+      throw new Error(extractErrorMessage(settingsErr, "Could not save shop settings."));
+    }
   };
 
-  const { error: settingsErr } = await admin.from("business_settings").upsert(
-    {
-      business_id: bizId,
-      ...DEFAULT_SETTINGS,
-      ...preset,
-      track_locations: false,
-      enable_stock_transfers: false,
-      tax_name: taxName,
-      tax_rate: taxRate,
-      tax_inclusive: taxInclusive,
-      extra: mergedExtra,
-    },
-    { onConflict: "business_id" },
-  );
-  if (settingsErr) {
-    throw new Error(extractErrorMessage(settingsErr, "Could not save shop settings."));
-  }
-
-  const { error: compErr } = await admin.from("business_compliance").upsert(
-    {
-      business_id: bizId,
-      jurisdiction: input.packCountryCode,
-      legal_name: cleanName,
-      is_vat_registered: isPhVat,
-      vat_registration_type: complianceVatType,
-      business_address: cleanCity || null,
-      base_currency: cleanCurrency,
-      timezone: cleanTimezone,
-    },
-    { onConflict: "business_id" },
-  );
-  if (compErr) {
-    if (isMissingSchemaTableError(compErr, "business_compliance")) {
-      warnings.push(MISSING_COMPLIANCE_TABLE_WARNING);
-    } else {
-      throw new Error(extractErrorMessage(compErr, "Could not save shop compliance settings."));
+  const upsertComplianceTask = async () => {
+    const { error: compErr } = await admin.from("business_compliance").upsert(
+      {
+        business_id: bizId,
+        jurisdiction: input.packCountryCode,
+        legal_name: cleanName,
+        is_vat_registered: isPhVat,
+        vat_registration_type: complianceVatType,
+        business_address: cleanCity || null,
+        base_currency: cleanCurrency,
+        timezone: cleanTimezone,
+      },
+      { onConflict: "business_id" },
+    );
+    if (compErr) {
+      if (isMissingSchemaTableError(compErr, "business_compliance")) {
+        warnings.push(MISSING_COMPLIANCE_TABLE_WARNING);
+      } else {
+        throw new Error(extractErrorMessage(compErr, "Could not save shop compliance settings."));
+      }
     }
-  }
+  };
 
-  await ensureReferenceTaxPacks(admin);
+  const ensureWarehouseTask = async () => {
+    const { data: whRows, error: whReadErr } = await admin
+      .from("warehouses")
+      .select("id,is_active")
+      .eq("business_id", bizId)
+      .limit(20);
+    if (whReadErr)
+      throw new Error(extractErrorMessage(whReadErr, "Could not verify default location."));
+    const activeWhRows = (whRows ?? []).filter((w: any) => w.is_active !== false);
+    if (!activeWhRows.length) {
+      const { error: whErr } = await admin.from("warehouses").insert({
+        business_id: bizId,
+        name: cleanName,
+        location: cleanCity || null,
+        type: "store",
+        is_default: true,
+        is_active: true,
+      });
+      if (whErr) throw new Error(extractErrorMessage(whErr, "Could not create default location."));
+    }
+  };
+
+  await Promise.all([
+    upsertSettingsTask(),
+    upsertComplianceTask(),
+    ensureWarehouseTask(),
+    withTimeout(ensureReferenceTaxPacks(admin), 4000),
+  ]);
 
   const defaultTaxProfile = createDefaultBusinessTaxProfile(bizId, {
     countryCode: input.packCountryCode,
@@ -401,68 +452,67 @@ export async function performServerShopSetup(
         }
       : {}),
   });
-  await saveBusinessTaxProfileWithClient(admin, defaultTaxProfile, null, userEmail, {
-    currencyCode: cleanCurrency,
-    timezone: cleanTimezone,
-  });
 
-  const { data: whRows, error: whReadErr } = await admin
-    .from("warehouses")
-    .select("id,is_active")
-    .eq("business_id", bizId)
-    .limit(20);
-  if (whReadErr)
-    throw new Error(extractErrorMessage(whReadErr, "Could not verify default location."));
-  const activeWhRows = (whRows ?? []).filter((w: any) => w.is_active !== false);
-  if (!activeWhRows.length) {
-    const { error: whErr } = await admin.from("warehouses").insert({
-      business_id: bizId,
-      name: cleanName,
-      location: cleanCity || null,
-      type: "store",
-      is_default: true,
-      is_active: true,
-    });
-    if (whErr) throw new Error(extractErrorMessage(whErr, "Could not create default location."));
-  }
+  const markOnboardingTask = async () => {
+    const { error: onbErr } = await admin.from("business_onboarding").upsert(
+      {
+        business_id: bizId,
+        completed: true,
+        completed_at: new Date().toISOString(),
+        current_step: 2,
+      },
+      { onConflict: "business_id" },
+    );
+    if (onbErr) throw new Error(extractErrorMessage(onbErr, "Could not mark setup complete."));
+  };
 
-  const { error: onbErr } = await admin.from("business_onboarding").upsert(
-    {
-      business_id: bizId,
-      completed: true,
-      completed_at: new Date().toISOString(),
-      current_step: 2,
-    },
-    { onConflict: "business_id" },
+  const legalEntityTask = withTimeout(
+    Promise.resolve(
+      ensureDefaultLegalEntityFromBusiness(admin, {
+        businessId: bizId,
+        legalName: cleanName,
+        countryCode: cleanCountry,
+        currencyCode: cleanCurrency,
+      }),
+    ).catch(() => null),
+    4000,
   );
-  if (onbErr) throw new Error(extractErrorMessage(onbErr, "Could not mark setup complete."));
-
-  // Best-effort: never block onboarding if public.legal_entities is not installed yet.
-  await ensureDefaultLegalEntityFromBusiness(admin, {
-    businessId: bizId,
-    legalName: cleanName,
-    countryCode: cleanCountry,
-    currencyCode: cleanCurrency,
-  });
 
   const cleanRef = input.referralCode?.trim();
-  if (cleanRef && !options?.allowAdminOverride) {
-    try {
-      const { attachReferral, partnerByReferralKey } = await import("@/lib/affiliate.server");
-      const partner = await partnerByReferralKey(admin, cleanRef);
-      if (partner && partner.status === "active" && partner.user_id !== userId) {
-        await attachReferral(admin, {
-          businessId: bizId,
-          userId,
-          partnerId: partner.id,
-          referralCode: partner.referral_code,
-          source: "referral_link",
-        });
-      }
-    } catch {
-      // Referral attribution is best-effort and must never fail onboarding completion.
-    }
-  }
+  const referralTask =
+    cleanRef && !options?.allowAdminOverride
+      ? withTimeout(
+          (async () => {
+            try {
+              const { attachReferral, partnerByReferralKey } =
+                await import("@/lib/affiliate.server");
+              const partner = await partnerByReferralKey(admin, cleanRef);
+              if (partner && partner.status === "active" && partner.user_id !== userId) {
+                await attachReferral(admin, {
+                  businessId: bizId,
+                  userId,
+                  partnerId: partner.id,
+                  referralCode: partner.referral_code,
+                  source: "referral_link",
+                });
+              }
+            } catch {
+              // Referral attribution is best-effort and must never fail onboarding completion.
+            }
+          })(),
+          4000,
+        )
+      : Promise.resolve(null);
+
+  await Promise.all([
+    saveBusinessTaxProfileWithClient(admin, defaultTaxProfile, null, userEmail, {
+      currencyCode: cleanCurrency,
+      timezone: cleanTimezone,
+    }),
+    markOnboardingTask(),
+    legalEntityTask,
+    referralTask,
+  ]);
 
   return {
     businessId: bizId,
