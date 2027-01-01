@@ -76,6 +76,7 @@ import {
 } from "@/lib/tax/service";
 import { buildThermalReceiptPayloadFromSaleAndSnapshots } from "@/lib/tax/receipt-template";
 import { buildSlpDat, buildSlsDat } from "@/lib/tax/slsp";
+import { UsSalesTaxSummaryReport } from "@/components/tax/us-sales-tax-report";
 import { printThermalReceipt } from "@/lib/thermal-printer";
 import { cn } from "@/lib/utils";
 
@@ -1493,6 +1494,10 @@ export function ReturnsAndPeriodsPanel() {
             </button>
           </ActionBar>
         </LedgerSurface>
+      )}
+
+      {countryCode === "US" && state.businessId && (
+        <UsSalesTaxSummaryReport businessId={state.businessId} currencyCode={currencyCode} />
       )}
 
       {countryCode === "US" && (

@@ -20,7 +20,10 @@ import {
 } from "@/lib/locale-catalog";
 import { extractErrorMessage } from "@/lib/setup-helpers";
 import { useShopStore, type BusinessTypeOption } from "@/lib/shop-store";
+import { UsSalesTaxSetupPanel } from "@/components/tax/us-sales-tax-setup";
 import { getCountryPack } from "@/lib/tax/packs";
+import { createBlankUsTaxSettings, type UsTenantTaxSettings } from "@/lib/tax/us-sales-tax";
+import { saveUsTenantTaxSettings } from "@/lib/tax/us-sales-tax.service";
 import type { TaxStatus } from "@/lib/tax/types";
 import { cn } from "@/lib/utils";
 
@@ -100,6 +103,9 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
   const [currencyCode, setCurrencyCode] = useState(isFreshSetup ? "" : state.currencyCode);
   const [timezone, setTimezone] = useState(isFreshSetup ? "" : state.timezone);
   const [city, setCity] = useState(isFreshSetup ? "" : state.city);
+  const [usTaxDraft, setUsTaxDraft] = useState<UsTenantTaxSettings>(() =>
+    createBlankUsTaxSettings(""),
+  );
   const [saving, setSaving] = useState(false);
 
   const selectedCountry = useMemo(
@@ -159,10 +165,21 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
         taxStatus,
         currencyCode,
         timezone,
-        city: city.trim(),
+        city: city.trim() || (selectedCountry.code === "US" ? usTaxDraft.city.trim() : ""),
         multiShop: false,
         createNew: isNewBusiness,
       });
+      if (
+        selectedCountry.code === "US" &&
+        setupResult &&
+        "businessId" in setupResult &&
+        setupResult.businessId
+      ) {
+        await saveUsTenantTaxSettings(String(setupResult.businessId), {
+          ...usTaxDraft,
+          city: usTaxDraft.city || city.trim(),
+        });
+      }
       const needsTinLater =
         taxStatus === "vat_registered" ||
         taxStatus === "gst_registered" ||
@@ -419,6 +436,17 @@ function SetupWizardForm({ isNewBusiness }: { isNewBusiness: boolean }) {
                 </div>
               )}
             </div>
+
+            {selectedCountry?.code === "US" && taxStatus === "sales_tax_registered" && (
+              <div className="rounded-[24px] bg-card p-5 shadow-xs ring-1 ring-border">
+                <UsSalesTaxSetupPanel
+                  compact
+                  value={usTaxDraft}
+                  onChange={setUsTaxDraft}
+                  disabled={saving}
+                />
+              </div>
+            )}
 
             <ActionBar>
               <PrimaryButton inline disabled={saving} onClick={finishSetup}>

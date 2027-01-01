@@ -32,6 +32,7 @@ import {
 } from "@/lib/item-kinds";
 import type { FormCtx } from "@/components/resource-page";
 import type { useProductVariants } from "@/components/product-variants-section";
+import { US_PRODUCT_TAX_CATEGORIES } from "@/lib/tax/us-sales-tax";
 
 export type ItemFormProps = FormCtx & {
   businessId: string | null;
@@ -416,6 +417,12 @@ export function ItemForm({
                   ["active", "inactive", "discontinued"].map((id) => ({ id, name: titleCase(id) })),
                 )}
                 {text("tax_rate", "Tax rate (%)", "number")}
+                {String(business?.country ?? "").toUpperCase() === "US" &&
+                  choice(
+                    "taxability_category",
+                    "U.S. Taxability Category",
+                    US_PRODUCT_TAX_CATEGORIES.map((c) => ({ id: c.code, name: c.label })),
+                  )}
                 {ownStock && text("reorder_quantity", "Reorder quantity", "number")}
                 {ownStock && text("max_stock", "Maximum stock", "number")}
                 {!madeFrom &&

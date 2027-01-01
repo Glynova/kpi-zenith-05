@@ -614,7 +614,11 @@ export function aggregateSnapshotsToInvoices(input: {
           : 0
         : activeProfile.countryCode === "US"
           ? activeProfile.taxStatus === "sales_tax_registered"
-            ? (activePack.statutoryConfig.standardRate ?? 8.25)
+            ? Number(
+                activeProfile.us?.usTaxConfig?.activeGroup?.combinedRate ??
+                  activePack.statutoryConfig.standardRate ??
+                  0,
+              )
             : 0
           : activeProfile.taxStatus === "vat_registered"
             ? Number(activeProfile.other?.rateTable?.standard ?? 10)

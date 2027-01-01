@@ -158,6 +158,7 @@ export type TaxWorkspaceData = {
     accreditation_status: string;
     compliance_note: string;
   };
+  degradedTables?: string[];
 };
 
 function isMissingRelation(error: unknown): boolean {
@@ -197,19 +198,53 @@ function isLegacyComplianceInvoiceTitleError(error: unknown): boolean {
   );
 }
 
+function isMissingColumn(error: unknown): boolean {
+  const rec = (error && typeof error === "object" ? error : {}) as Row;
+  const code = String(rec.code ?? "");
+  const msg = error instanceof Error ? error.message : String(rec.message ?? "");
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    (/column/i.test(msg) && /does not exist/i.test(msg)) ||
+    (/Could not find the/i.test(msg) && /column/i.test(msg))
+  );
+}
+
 async function safeSelect<T = Row>(
   queryPromise: PromiseLike<{ data: T[] | null; error: any }>,
 ): Promise<T[]> {
   try {
     const { data, error } = await queryPromise;
     if (error) {
-      if (isMissingRelation(error)) return [];
+      if (isMissingRelation(error) || isMissingColumn(error)) return [];
       throw error;
     }
     return data ?? [];
   } catch (err) {
-    if (isMissingRelation(err)) return [];
+    if (isMissingRelation(err) || isMissingColumn(err)) return [];
     throw err;
+  }
+}
+
+async function safeOptionalSelect<T = Row>(
+  label: string,
+  queryPromise: PromiseLike<{ data: T[] | null; error: any }>,
+  degradedTables: string[],
+): Promise<T[]> {
+  try {
+    const { data, error } = await queryPromise;
+    if (error) {
+      if (isMissingRelation(error) || isMissingColumn(error)) return [];
+      degradedTables.push(label);
+      console.warn(`[tax] Optional table "${label}" failed; using empty fallback.`, error);
+      return [];
+    }
+    return data ?? [];
+  } catch (err) {
+    if (isMissingRelation(err) || isMissingColumn(err)) return [];
+    degradedTables.push(label);
+    console.warn(`[tax] Optional table "${label}" threw; using empty fallback.`, err);
+    return [];
   }
 }
 
@@ -314,111 +349,169 @@ export async function loadBusinessTaxWorkspace(
     );
   }
   const client = clientOverride ?? db;
-  let queryResults: any[];
+  const degradedTables: string[] = [];
+
+  const corePromise = withOfflineTimeout(
+    Promise.all([
+      safeOptionalSelect(
+        TAX_TABLES.countryPackConfigs,
+        client.from(TAX_TABLES.countryPackConfigs).select("*").order("country_code"),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.taxRegimes,
+        client.from(TAX_TABLES.taxRegimes).select("*").order("country_code"),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.taxRules,
+        client.from(TAX_TABLES.taxRules).select("*").order("code"),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.withholdingCategories,
+        client.from(TAX_TABLES.withholdingCategories).select("*").order("atc_code"),
+        degradedTables,
+      ),
+      safeSelect(
+        client.from(TAX_TABLES.businessTaxProfiles).select("*").eq("business_id", businessId),
+      ),
+      safeOptionalSelect(
+        "business_compliance",
+        client.from("business_compliance").select("*").eq("business_id", businessId),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        "businesses",
+        client.from("businesses").select("country, currency, timezone").eq("id", businessId),
+        degradedTables,
+      ),
+    ]),
+    6500,
+    "Tax workspace fetch timed out",
+  );
+
+  const secondaryPromise = withOfflineTimeout(
+    Promise.all([
+      safeOptionalSelect(
+        TAX_TABLES.businessTaxCodes,
+        client
+          .from(TAX_TABLES.businessTaxCodes)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("code"),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.taxOverrides,
+        client
+          .from(TAX_TABLES.taxOverrides)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false }),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.documentTaxSnapshots,
+        client
+          .from(TAX_TABLES.documentTaxSnapshots)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("computed_at", { ascending: false })
+          .limit(1000),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.settingsAuditLogs,
+        client
+          .from(TAX_TABLES.settingsAuditLogs)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false })
+          .limit(200),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.accountingPeriods,
+        client
+          .from(TAX_TABLES.accountingPeriods)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("period_end", { ascending: false }),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.documentVoidLogs,
+        client
+          .from(TAX_TABLES.documentVoidLogs)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("voided_at", { ascending: false })
+          .limit(200),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.eisTransmissions,
+        client
+          .from(TAX_TABLES.eisTransmissions)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("created_at", { ascending: false })
+          .limit(100),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.journalEntries,
+        client
+          .from(TAX_TABLES.journalEntries)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("entry_date", { ascending: false })
+          .limit(200),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.journalLines,
+        client.from(TAX_TABLES.journalLines).select("*").eq("business_id", businessId).limit(1000),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        "platform_settings",
+        client.from("platform_settings").select("*").eq("key", "rmc_110_2026_hosted_eis"),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.businessWithholdingAtcs,
+        client
+          .from(TAX_TABLES.businessWithholdingAtcs)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("atc_code"),
+        degradedTables,
+      ),
+      safeOptionalSelect(
+        TAX_TABLES.withholdingCwtCollections,
+        client
+          .from(TAX_TABLES.withholdingCwtCollections)
+          .select("*")
+          .eq("business_id", businessId)
+          .order("collection_date", { ascending: false })
+          .limit(500),
+        degradedTables,
+      ),
+    ]),
+    5000,
+    "Secondary tax tables timed out",
+  ).catch((err) => {
+    degradedTables.push("secondary_tax_tables");
+    console.warn("[tax] Secondary tax workspace tables failed; continuing with core profile.", err);
+    return [[], [], [], [], [], [], [], [], [], [], [], []] as any[];
+  });
+
+  let coreResults: any[];
+  let secondaryResults: any[];
   try {
-    queryResults = await withOfflineTimeout(
-      Promise.all([
-        safeSelect(client.from(TAX_TABLES.countryPackConfigs).select("*").order("country_code")),
-        safeSelect(client.from(TAX_TABLES.taxRegimes).select("*").order("country_code")),
-        safeSelect(client.from(TAX_TABLES.taxRules).select("*").order("code")),
-        safeSelect(client.from(TAX_TABLES.withholdingCategories).select("*").order("atc_code")),
-        safeSelect(
-          client.from(TAX_TABLES.businessTaxProfiles).select("*").eq("business_id", businessId),
-        ),
-        safeSelect(client.from("business_compliance").select("*").eq("business_id", businessId)),
-        safeSelect(
-          client.from("businesses").select("country, currency, timezone").eq("id", businessId),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.businessTaxCodes)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("code"),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.taxOverrides)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false }),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.documentTaxSnapshots)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("computed_at", { ascending: false })
-            .limit(1000),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.settingsAuditLogs)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(200),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.accountingPeriods)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("period_end", { ascending: false }),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.documentVoidLogs)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("voided_at", { ascending: false })
-            .limit(200),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.eisTransmissions)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("created_at", { ascending: false })
-            .limit(100),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.journalEntries)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("entry_date", { ascending: false })
-            .limit(200),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.journalLines)
-            .select("*")
-            .eq("business_id", businessId)
-            .limit(1000),
-        ),
-        safeSelect(
-          client.from("platform_settings").select("*").eq("key", "rmc_110_2026_hosted_eis"),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.businessWithholdingAtcs)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("atc_code"),
-        ),
-        safeSelect(
-          client
-            .from(TAX_TABLES.withholdingCwtCollections)
-            .select("*")
-            .eq("business_id", businessId)
-            .order("collection_date", { ascending: false })
-            .limit(500),
-        ),
-      ]),
-      6500,
-      "Tax workspace fetch timed out",
-    );
+    [coreResults, secondaryResults] = await Promise.all([corePromise, secondaryPromise]);
   } catch (err) {
     if (!clientOverride && isLikelyOfflineError(err)) {
       return (
@@ -429,14 +522,9 @@ export async function loadBusinessTaxWorkspace(
     throw err;
   }
 
+  const [packRows, regimeRows, ruleRows, whtRows, profileRows, complianceRows, businessRows] =
+    coreResults;
   const [
-    packRows,
-    regimeRows,
-    ruleRows,
-    whtRows,
-    profileRows,
-    complianceRows,
-    businessRows,
     codeRows,
     overrideRows,
     snapshotRows,
@@ -449,7 +537,7 @@ export async function loadBusinessTaxWorkspace(
     hostedEisRows,
     businessAtcRows,
     cwtCollectionRows,
-  ] = queryResults;
+  ] = secondaryResults;
 
   const rawCountryPacks =
     packRows.length > 0 ? packRows.map(mapCountryPack) : Object.values(COUNTRY_PACKS);
@@ -829,8 +917,9 @@ export async function loadBusinessTaxWorkspace(
     eisTransmissions,
     journalRows,
     hostedEisFlag: hostedSetting,
+    ...(degradedTables.length > 0 ? { degradedTables } : {}),
   };
-  if (!clientOverride && isNavigatorOnline()) {
+  if (!clientOverride && isNavigatorOnline() && degradedTables.length === 0) {
     void saveOfflineTaxWorkspace(businessId, result);
   }
   return result;

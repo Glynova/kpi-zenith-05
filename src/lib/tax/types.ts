@@ -50,9 +50,14 @@ export type UsPermit = {
 export type UsProfileSettings = {
   ein: string;
   homeState: string;
+  city?: string;
+  county?: string;
+  postalCode?: string;
+  sourcingRule?: "ORIGIN" | "DESTINATION";
   permits: UsPermit[];
   calculateTaxByShipTo: boolean;
   track1099Vendors: boolean;
+  usTaxConfig?: import("./us-sales-tax").UsTenantTaxSettings | null;
 };
 
 export type GenericRateTable = {

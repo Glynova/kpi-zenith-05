@@ -118,6 +118,8 @@ import { formatCurrencyExact } from "@/lib/format";
 import { resolvePackCountryCode } from "@/lib/locale-catalog";
 import { reconcileActiveDiscount, type ActiveDiscountSource } from "@/lib/pos-discount";
 import { evaluatePosOrderTax } from "@/lib/pos-tax";
+import { loadUsTenantTaxSettings, recordInvoiceTaxLines } from "@/lib/tax/us-sales-tax.service";
+import { formatUsRatePercent } from "@/lib/tax/us-sales-tax";
 import {
   ORDER_FULFILLMENT_OPTIONS,
   formatOrderFulfillmentSummary,
@@ -444,6 +446,16 @@ function SellPosPage() {
     queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
 
+  const isUsMode =
+    resolvePackCountryCode(state.country || taxWorkspace?.profile.countryCode || "PH") === "US";
+  const { data: usTaxSettings } = useQuery({
+    queryKey: ["us-tax-settings", state.businessId],
+    enabled: Boolean(state.businessId && isUsMode),
+    queryFn: () => loadUsTenantTaxSettings(state.businessId!, taxWorkspace?.profile.us),
+  });
+  const [usTaxExempt, setUsTaxExempt] = useState(false);
+  const [usExemptionCertNo, setUsExemptionCertNo] = useState("");
+
   useEffect(() => {
     if (routeTableId && routeTableId !== appliedRouteTable && state.tables.length > 0) {
       const match = state.tables.find((t) => t.id === routeTableId);
@@ -640,9 +652,20 @@ function SellPosPage() {
               id: selectedCustomer.id,
               name: selectedCustomer.name,
               notes: selectedCustomer.notes,
+              taxExemptId:
+                (selectedCustomer as { taxExemptId?: string | null; tax_exempt_id?: string | null })
+                  .taxExemptId ??
+                (selectedCustomer as { taxExemptId?: string | null; tax_exempt_id?: string | null })
+                  .tax_exempt_id ??
+                null,
             }
           : null,
         activeDiscount: state.activeDiscount,
+        usTaxConfig: isUsMode
+          ? (usTaxSettings ?? taxWorkspace?.profile.us?.usTaxConfig ?? null)
+          : null,
+        taxExemptOverride: isUsMode ? usTaxExempt : false,
+        exemptionCertificateNo: isUsMode ? usExemptionCertNo : null,
       }),
     [
       state.businessId,
@@ -659,6 +682,10 @@ function SellPosPage() {
       taxWorkspace,
       currentLines,
       selectedCustomer,
+      isUsMode,
+      usTaxSettings,
+      usTaxExempt,
+      usExemptionCertNo,
     ],
   );
   const subtotal = posTaxEval.subtotal;
@@ -801,6 +828,20 @@ function SellPosPage() {
         });
 
         if (state.businessId) {
+          if (posTaxEval.usTaxResult && posTaxEval.usTaxResult.components.length > 0) {
+            void recordInvoiceTaxLines({
+              businessId: state.businessId,
+              documentType: "pos_sale",
+              documentId: sale.id,
+              documentNumber: sale.receiptNo,
+              documentDate: new Date().toISOString().slice(0, 10),
+              taxGroupId: usTaxSettings?.defaultTaxGroupId ?? null,
+              taxGroupName: usTaxSettings?.activeGroup.name ?? null,
+              components: posTaxEval.usTaxResult.components,
+            });
+            setUsTaxExempt(false);
+            setUsExemptionCertNo("");
+          }
           if (pendingPointsRedeem && pendingPointsRedeem.points > 0) {
             await appendLoyaltyEntry(state.businessId, {
               customerId: pendingPointsRedeem.customerId,
@@ -896,6 +937,9 @@ function SellPosPage() {
       retailData,
       queryClient,
       completeSale,
+      posTaxEval.usTaxResult,
+      usTaxSettings?.defaultTaxGroupId,
+      usTaxSettings?.activeGroup.name,
       activeTable?.id,
       activeTable?.number,
       orderType,
@@ -4591,15 +4635,55 @@ function SellPosPage() {
                       {formatPhp(subtotal)}
                     </span>
                   </div>
-                  {state.showVatOnReceipt && currentLines.length > 0 && (
-                    <div className="flex items-center justify-between text-muted-foreground">
-                      <span>{posTaxEval.summaryLabel}</span>
-                      <span className="font-semibold tabular-nums text-foreground">
-                        {formatPhp(posTaxEval.taxAmount)}
-                      </span>
+                  {isUsMode && currentLines.length > 0 && (
+                    <div className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-2.5">
+                      <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-foreground">
+                        <span>Tax Exempt (nonprofit / reseller)</span>
+                        <input
+                          type="checkbox"
+                          checked={usTaxExempt}
+                          onChange={(e) => setUsTaxExempt(e.target.checked)}
+                          className="size-4 rounded accent-primary"
+                        />
+                      </label>
+                      {usTaxExempt && (
+                        <input
+                          type="text"
+                          value={usExemptionCertNo}
+                          onChange={(e) => setUsExemptionCertNo(e.target.value)}
+                          placeholder="Exemption Certificate # (printed on receipt)"
+                          className="min-h-[36px] w-full rounded-lg border border-border bg-[hsl(var(--input-bg))] px-2.5 text-xs text-foreground"
+                        />
+                      )}
+                    </div>
+                  )}
+                  {(state.showVatOnReceipt || isUsMode) && currentLines.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-muted-foreground">
+                        <span>{posTaxEval.summaryLabel}</span>
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {formatPhp(posTaxEval.taxAmount)}
+                        </span>
+                      </div>
+                      {posTaxEval.usTaxResult &&
+                        !posTaxEval.usTaxResult.taxExempt &&
+                        posTaxEval.usTaxResult.components
+                          .filter((c) => c.ratePercent > 0 || c.taxAmount > 0)
+                          .map((c) => (
+                            <div
+                              key={`${c.componentType}-${c.label}`}
+                              className="flex items-center justify-between pl-2 text-[11px] text-muted-foreground"
+                            >
+                              <span>
+                                {c.label} ({formatUsRatePercent(c.ratePercent)})
+                              </span>
+                              <span className="tabular-nums">{formatPhp(c.taxAmount)}</span>
+                            </div>
+                          ))}
                     </div>
                   )}
                   {!state.showVatOnReceipt &&
+                    !isUsMode &&
                     !posTaxEval.priceIncludesTax &&
                     posTaxEval.taxAmount > 0 && (
                       <div className="flex items-center justify-between text-muted-foreground">
@@ -4838,15 +4922,33 @@ function SellPosPage() {
                     {formatPhp(subtotal)}
                   </span>
                 </div>
-                {state.showVatOnReceipt && (
-                  <div className="flex items-center justify-between text-muted-foreground">
-                    <span>{posTaxEval.summaryLabel}</span>
-                    <span className="font-semibold tabular-nums text-foreground">
-                      {formatPhp(posTaxEval.taxAmount)}
-                    </span>
+                {(state.showVatOnReceipt || isUsMode) && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>{posTaxEval.summaryLabel}</span>
+                      <span className="font-semibold tabular-nums text-foreground">
+                        {formatPhp(posTaxEval.taxAmount)}
+                      </span>
+                    </div>
+                    {posTaxEval.usTaxResult &&
+                      !posTaxEval.usTaxResult.taxExempt &&
+                      posTaxEval.usTaxResult.components
+                        .filter((c) => c.ratePercent > 0 || c.taxAmount > 0)
+                        .map((c) => (
+                          <div
+                            key={`${c.componentType}-${c.label}`}
+                            className="flex items-center justify-between pl-2 text-[11px] text-muted-foreground"
+                          >
+                            <span>
+                              {c.label} ({formatUsRatePercent(c.ratePercent)})
+                            </span>
+                            <span className="tabular-nums">{formatPhp(c.taxAmount)}</span>
+                          </div>
+                        ))}
                   </div>
                 )}
                 {!state.showVatOnReceipt &&
+                  !isUsMode &&
                   !posTaxEval.priceIncludesTax &&
                   posTaxEval.taxAmount > 0 && (
                     <div className="flex items-center justify-between text-muted-foreground">

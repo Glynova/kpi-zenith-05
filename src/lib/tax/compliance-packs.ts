@@ -239,10 +239,11 @@ export const COMPLIANCE_PACKS: Record<CompliancePackCode, CompliancePackDescript
     taxRegimes: [
       {
         id: "us_sales_tax",
-        label: "State & Local Sales Tax (Custom %)",
-        description: "Collect state and local sales tax in states where you have nexus or permits.",
+        label: "State & Local Sales Tax (Multi-Jurisdiction)",
+        description:
+          "Configure stacked state, county, city, and special district rates for your jurisdiction.",
         taxStatus: "sales_tax_registered",
-        defaultRatePercent: 8.25,
+        defaultRatePercent: 0,
         priceIncludesTax: false,
       },
       {

@@ -29,6 +29,13 @@ import type {
   TaxStatus,
   WithholdingCategory,
 } from "@/lib/tax/types";
+import {
+  calculateUsOrderSalesTax,
+  formatUsRatePercent,
+  type UsOrderTaxResult,
+  type UsProductTaxCategory,
+  type UsTenantTaxSettings,
+} from "@/lib/tax/us-sales-tax";
 import type { ThermalReceiptTaxBreakdownLine } from "@/lib/thermal-printer";
 
 const round2 = (n: number): number => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -51,12 +58,14 @@ export type PosTaxCatalogItem = {
   cost?: number | null;
   taxRate?: number | null;
   defaultTaxType?: string | null;
+  taxabilityCategory?: UsProductTaxCategory | string | null;
 };
 
 export type PosTaxCustomerInput = {
   id: string;
   name?: string | null;
   notes?: string | null;
+  taxExemptId?: string | null;
 } | null;
 
 export type PosFallbackShopProfile = {
@@ -98,6 +107,7 @@ export type PosOrderTaxEvaluation = {
   statutoryDiscountType: StatutoryDiscountType | null;
   statutoryBuyerId: string | null;
   itemTaxCodes: string[];
+  usTaxResult?: UsOrderTaxResult | null;
 };
 
 export function extractCustomerTaxIdentifiers(
@@ -272,6 +282,9 @@ export function evaluatePosOrderTax(input: {
   unitConversions?: readonly UnitConversionRule[];
   customer?: PosTaxCustomerInput;
   activeDiscount?: ActiveDiscount | null;
+  usTaxConfig?: UsTenantTaxSettings | null;
+  taxExemptOverride?: boolean;
+  exemptionCertificateNo?: string | null;
 }): PosOrderTaxEvaluation {
   const ws =
     input.taxWorkspace ??
@@ -384,7 +397,62 @@ export function evaluatePosOrderTax(input: {
 
   const provider = getTaxProviderForCountry(profile.countryCode);
   const calculation = provider.calculateTax(ctx, taxLines);
-  const taxBreakdown = buildPackReceiptTaxBreakdown(profile, calculation);
+  const effectiveUsConfig =
+    profile.countryCode === "US" ? (input.usTaxConfig ?? profile.us?.usTaxConfig ?? null) : null;
+  const effectiveCertNo =
+    input.exemptionCertificateNo?.trim() || input.customer?.taxExemptId?.trim() || null;
+  const effectiveTaxExempt =
+    Boolean(input.taxExemptOverride) || Boolean(input.customer?.taxExemptId?.trim());
+
+  const usTaxResult =
+    profile.countryCode === "US" && (effectiveUsConfig || effectiveTaxExempt)
+      ? calculateUsOrderSalesTax({
+          settings: effectiveUsConfig ?? {
+            countryCode: "US",
+            stateCode: profile.us?.homeState ?? "",
+            city: profile.us?.city ?? "",
+            county: profile.us?.county ?? "",
+            postalCode: profile.us?.postalCode ?? "",
+            sourcingRule: profile.us?.sourcingRule ?? "ORIGIN",
+            taxInclusivePricing: false,
+            presetKey: "custom_us",
+            defaultTaxGroupId: "us-fallback",
+            activeGroup: {
+              id: "us-fallback",
+              name: "U.S. Sales Tax",
+              stateCode: profile.us?.homeState ?? "",
+              sourcingRule: profile.us?.sourcingRule ?? "ORIGIN",
+              combinedRate: 0,
+              isActive: true,
+              isDefault: true,
+              components: [],
+            },
+          },
+          lines: input.lines.map((line, idx) => {
+            const product = itemById.get(line.itemId);
+            const gross = round2(line.qty * line.price);
+            const disc = allocatedDiscounts[idx] ?? 0;
+            return {
+              itemId: line.itemId,
+              name: line.name,
+              lineTotalAfterDiscount: round2(Math.max(0, gross - disc)),
+              taxabilityCategory: product?.taxabilityCategory ?? "TAXABLE_GOODS",
+            };
+          }),
+          destinationStateCode: shipToState,
+          taxExempt: effectiveTaxExempt,
+          exemptionCertificateNo: effectiveCertNo,
+        })
+      : null;
+
+  const taxBreakdown: ThermalReceiptTaxBreakdownLine[] = usTaxResult
+    ? usTaxResult.receiptLines.map((l) => ({
+        label: l.label,
+        amount: l.amount,
+        rate: l.rate,
+        taxCode: l.code,
+      }))
+    : buildPackReceiptTaxBreakdown(profile, calculation);
   const discountAmount = round2(
     calculation.totals.regularDiscount + calculation.totals.statutoryDiscount,
   );
@@ -504,17 +572,26 @@ export function evaluatePosOrderTax(input: {
     dbOrderDiscount: useCanonicalStatutoryOrderDiscount ? statutoryRatePct : 0,
     dbOrderDiscountType: useCanonicalStatutoryOrderDiscount ? "percent" : "amount",
     dbStatutoryDiscountAmount,
-    subtotal: round2(calculation.totals.gross),
+    subtotal: usTaxResult ? grossSubtotal : round2(calculation.totals.gross),
     discountAmount,
-    taxAmount: round2(calculation.totals.taxAmount),
-    total: round2(calculation.totals.total),
-    priceIncludesTax: profile.priceIncludesTax,
+    taxAmount: usTaxResult ? usTaxResult.totalTax : round2(calculation.totals.taxAmount),
+    total: usTaxResult
+      ? round2(usTaxResult.grossAmount + usTaxResult.totalTax)
+      : round2(calculation.totals.total),
+    priceIncludesTax: usTaxResult ? false : profile.priceIncludesTax,
     invoiceTitle,
-    summaryLabel: formatPosTaxSummaryLabel(profile, calculation),
-    buyerTaxId,
+    summaryLabel: usTaxResult
+      ? usTaxResult.taxExempt
+        ? usTaxResult.exemptionCertificateNo
+          ? `Sales Tax (Exempt · ${usTaxResult.exemptionCertificateNo})`
+          : "Sales Tax (Exempt)"
+        : `Sales Tax (${formatUsRatePercent(usTaxResult.combinedRate)})`
+      : formatPosTaxSummaryLabel(profile, calculation),
+    buyerTaxId: usTaxResult?.exemptionCertificateNo ?? buyerTaxId,
     shipToState,
     statutoryDiscountType,
     statutoryBuyerId,
     itemTaxCodes,
+    usTaxResult,
   };
 }

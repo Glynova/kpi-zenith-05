@@ -61,7 +61,12 @@ import {
   DEFAULT_RECEIPT_FOOTER_SUGGESTION,
   RECEIPT_FOOTER_MAX_LENGTH,
 } from "@/lib/tax/receipt-template";
+import { resolvePackCountryCode } from "@/lib/locale-catalog";
+import { UsSalesTaxSetupPanel } from "@/components/tax/us-sales-tax-setup";
+import { createDefaultBusinessTaxProfile } from "@/lib/tax/packs";
 import { loadBusinessTaxWorkspace, saveBusinessTaxProfile } from "@/lib/tax/service";
+import { createBlankUsTaxSettings, type UsTenantTaxSettings } from "@/lib/tax/us-sales-tax";
+import { loadUsTenantTaxSettings, saveUsTenantTaxSettings } from "@/lib/tax/us-sales-tax.service";
 import type { BusinessTaxProfile } from "@/lib/tax/types";
 import { listDocumentSeries, upsertDocumentSeries } from "@/lib/unified-sales.service";
 import { cn } from "@/lib/utils";
@@ -72,6 +77,14 @@ function normalizeSetupTab(tab?: StoreTaxSetupTab | "numbering"): StoreTaxSetupT
   if (tab === "numbering" || tab === "compliance") return "compliance";
   if (tab === "receipt") return "receipt";
   return "profile";
+}
+
+function cloneProfileSafe(profile: BusinessTaxProfile): BusinessTaxProfile {
+  try {
+    return structuredClone(profile);
+  } catch {
+    return JSON.parse(JSON.stringify(profile)) as BusinessTaxProfile;
+  }
 }
 
 export function StoreTaxSetupHub({
@@ -115,6 +128,7 @@ export function StoreTaxSetupHub({
   const taxQuery = useQuery({
     queryKey: ["tax-workspace", state.businessId],
     enabled: Boolean(state.businessId),
+    retry: 1,
     queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
   });
 
@@ -159,6 +173,9 @@ export function StoreTaxSetupHub({
   const [showTaxLinesDraft, setShowTaxLinesDraft] = useState<boolean>(true);
   const [posPrefixDraft, setPosPrefixDraft] = useState<string>("POS1-");
   const [invPrefixDraft, setInvPrefixDraft] = useState<string>(`INV-${new Date().getFullYear()}-`);
+  const [usTaxDraft, setUsTaxDraft] = useState<UsTenantTaxSettings>(() =>
+    createBlankUsTaxSettings(""),
+  );
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
 
   const countryOptions = useMemo<SearchableComboboxOption[]>(() => {
@@ -198,8 +215,17 @@ export function StoreTaxSetupHub({
   );
 
   useEffect(() => {
-    const profile = taxQuery.data?.profile;
-    if (!state.businessId || !profile) return;
+    if (!state.businessId) return;
+    const loadedProfile = taxQuery.data?.profile;
+    if (!loadedProfile && !taxQuery.isSuccess) return;
+    const profile =
+      loadedProfile ??
+      createDefaultBusinessTaxProfile(state.businessId, {
+        countryCode: resolvePackCountryCode(state.country || "PH"),
+        legalEntityName: state.shopName || "",
+        tin: state.tin || "",
+        registeredAddress: state.address || "",
+      });
     const key = `${state.businessId}:${profile.updatedAt ?? "init"}`;
     if (hydratedKey === key) return;
 
@@ -207,7 +233,7 @@ export function StoreTaxSetupHub({
     const country = getCountryConfig(resolvedIso);
     const currency = getActiveCurrencyCode(profile, country.currencyCode);
 
-    setProfileDraft(structuredClone(profile));
+    setProfileDraft(cloneProfileSafe(profile));
     setCountryIsoDraft(country.code);
     setCurrencyDraft(currency);
     setShopNameDraft(state.shopName || profile.legalEntityName || "");
@@ -217,15 +243,25 @@ export function StoreTaxSetupHub({
     setBranchCodeDraft(profile.tinBranchCode || "000");
     setFooterDraft(state.receiptFooter ?? "");
     setShowTaxLinesDraft(profile.invoiceTemplateConfig?.showVatBreakdown ?? true);
+    if (country.code === "US") {
+      const initialUs =
+        profile.us?.usTaxConfig ?? createBlankUsTaxSettings(profile.us?.homeState ?? "");
+      setUsTaxDraft(initialUs);
+      void loadUsTenantTaxSettings(state.businessId, profile.us).then((loaded) => {
+        setUsTaxDraft(loaded);
+      });
+    }
     setHydratedKey(key);
   }, [
     state.businessId,
+    state.country,
     state.shopName,
     state.address,
     state.tin,
     state.businessLogoUrl,
     state.receiptFooter,
     taxQuery.data?.profile,
+    taxQuery.isSuccess,
     hydratedKey,
   ]);
 
@@ -290,27 +326,32 @@ export function StoreTaxSetupHub({
         : undefined,
     };
 
-    const built = buildSampleSaleReceiptPayload({
-      profile: patchedProfile,
-      regimes: taxQuery.data?.regimes,
-      rules: taxQuery.data?.rules,
-      withholdingCategories: taxQuery.data?.withholdingCategories,
-      businessTaxCodes: taxQuery.data?.businessTaxCodes,
-      overrides: taxQuery.data?.overrides,
-      displayName: shopNameDraft.trim() || state.shopName || "My Shop",
-      logoUrl: logoUrlDraft,
-      useRegisteredAddress: true,
-      storeAddress: addressDraft.trim() || state.address || "",
-      footerMessage: footerDraft,
-      currencyCode: currencyDraft,
-      timezone: state.timezone,
-      showVat: showTaxLinesDraft,
-    });
+    try {
+      const built = buildSampleSaleReceiptPayload({
+        profile: patchedProfile,
+        regimes: taxQuery.data?.regimes,
+        rules: taxQuery.data?.rules,
+        withholdingCategories: taxQuery.data?.withholdingCategories,
+        businessTaxCodes: taxQuery.data?.businessTaxCodes,
+        overrides: taxQuery.data?.overrides,
+        displayName: shopNameDraft.trim() || state.shopName || "My Shop",
+        logoUrl: logoUrlDraft,
+        useRegisteredAddress: true,
+        storeAddress: addressDraft.trim() || state.address || "",
+        footerMessage: footerDraft,
+        currencyCode: currencyDraft,
+        timezone: state.timezone,
+        showVat: showTaxLinesDraft,
+      });
 
-    return {
-      ...built.payload,
-      currencyCode: currencyDraft,
-    };
+      return {
+        ...built.payload,
+        currencyCode: currencyDraft,
+      };
+    } catch (err) {
+      console.warn("[store-tax] Could not build live receipt preview.", err);
+      return null;
+    }
   }, [
     profileDraft,
     taxQuery.data?.regimes,
@@ -473,13 +514,19 @@ export function StoreTaxSetupHub({
           ? branchCodeDraft.trim() || "000"
           : profileDraft.tinBranchCode,
         invoiceTemplateConfig: nextInvoiceConfig as BusinessTaxProfile["invoiceTemplateConfig"],
+        priceIncludesTax: isUs ? false : profileDraft.priceIncludesTax,
         us: isUs
           ? {
               ein: taxIdDraft.trim(),
-              homeState: profileDraft.us?.homeState ?? "",
+              homeState: usTaxDraft.stateCode || profileDraft.us?.homeState || "",
+              city: usTaxDraft.city || "",
+              county: usTaxDraft.county || "",
+              postalCode: usTaxDraft.postalCode || "",
+              sourcingRule: usTaxDraft.sourcingRule,
               permits: profileDraft.us?.permits ?? [],
-              calculateTaxByShipTo: profileDraft.us?.calculateTaxByShipTo ?? true,
+              calculateTaxByShipTo: usTaxDraft.sourcingRule === "DESTINATION",
               track1099Vendors: profileDraft.us?.track1099Vendors ?? false,
+              usTaxConfig: usTaxDraft,
             }
           : profileDraft.us,
         sg: isSg
@@ -516,6 +563,15 @@ export function StoreTaxSetupHub({
           ),
         },
       };
+
+      if (isUs) {
+        const savedUs = await saveUsTenantTaxSettings(state.businessId, usTaxDraft);
+        setUsTaxDraft(savedUs.settings);
+        if (nextProfile.us) {
+          nextProfile.us.usTaxConfig = savedUs.settings;
+        }
+        await qc.invalidateQueries({ queryKey: ["us-tax-settings", state.businessId] });
+      }
 
       await saveBusinessTaxProfile(nextProfile, taxQuery.data?.profile ?? null, state.userEmail, {
         currencyCode: currencyDraft,
@@ -737,11 +793,80 @@ export function StoreTaxSetupHub({
     );
   }
 
+  if (!state.businessId) {
+    return (
+      <div className="space-y-4">
+        <BackHeader title="Store & Tax Setup" backLabel="Settings" onBack={onBack} />
+        <GroupCard className="space-y-3 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+              <Store className="size-5" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-foreground">No active store selected</h2>
+              <p className="text-sm text-muted-foreground">
+                Please return to Settings and select a store before editing tax and receipt details.
+              </p>
+            </div>
+          </div>
+          <div>
+            <PrimaryButton type="button" onClick={onBack} className="min-h-[44px] px-4">
+              Back to Settings
+            </PrimaryButton>
+          </div>
+        </GroupCard>
+      </div>
+    );
+  }
+
+  if (taxQuery.isError && !profileDraft) {
+    const errorMessage =
+      taxQuery.error instanceof Error
+        ? taxQuery.error.message
+        : "Could not load your store and tax profile right now.";
+    return (
+      <div className="space-y-4">
+        <BackHeader title="Store & Tax Setup" backLabel="Settings" onBack={onBack} />
+        <GroupCard className="space-y-4 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="size-5" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-base font-semibold text-foreground">
+                Could not load Store &amp; Tax Setup
+              </h2>
+              <p className="text-sm text-muted-foreground">{errorMessage}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <PrimaryButton
+              type="button"
+              disabled={taxQuery.isFetching}
+              onClick={() => void taxQuery.refetch()}
+              className="min-h-[44px] px-4"
+            >
+              <RefreshCw className={cn("size-4", taxQuery.isFetching && "animate-spin")} />
+              {taxQuery.isFetching ? "Retrying..." : "Try again"}
+            </PrimaryButton>
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted"
+            >
+              Back to Settings
+            </button>
+          </div>
+        </GroupCard>
+      </div>
+    );
+  }
+
   if (taxQuery.isLoading || !profileDraft) {
     return (
       <div className="space-y-4">
         <BackHeader title="Store & Tax Setup" backLabel="Settings" onBack={onBack} />
-        <ShopLoadingState />
+        <ShopLoadingState label="Loading store & tax settings..." />
       </div>
     );
   }
@@ -821,14 +946,37 @@ export function StoreTaxSetupHub({
         })}
       </div>
 
+      {taxQuery.data?.degradedTables && taxQuery.data.degradedTables.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-foreground"
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="leading-relaxed">
+              Some accounting or history records could not be loaded right now. You can still view
+              and update your Store Profile.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={taxQuery.isFetching}
+            onClick={() => void taxQuery.refetch()}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-60"
+          >
+            <RefreshCw className={cn("size-3.5", taxQuery.isFetching && "animate-spin")} />
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* TAB 1: STORE PROFILE */}
       {tab === "profile" && (
         <GroupCard className="space-y-5 p-4 sm:p-6">
           <div className="space-y-1 border-b border-border pb-3">
             <h2 className="text-base font-semibold text-foreground">Store Profile</h2>
             <p className="text-xs text-muted-foreground">
-              Choose your country to automatically adjust currency, tax labels, and optional local
-              rules.
+              Add your shop details and country — currency and tax rules update automatically.
             </p>
           </div>
 
@@ -871,22 +1019,22 @@ export function StoreTaxSetupHub({
             </label>
 
             <label className="block space-y-1.5 sm:col-span-2">
-              <span className="text-xs font-medium text-muted-foreground">Registered Address</span>
+              <span className="text-xs font-medium text-muted-foreground">Store Address</span>
               <textarea
                 rows={2}
                 value={addressDraft}
                 disabled={isReadOnly}
                 onChange={(e) => setAddressDraft(e.target.value)}
-                placeholder="Street, city, state / province, postal code"
+                placeholder="Street, city, state or province, ZIP"
                 className="w-full rounded-xl border border-border bg-[hsl(var(--input-bg))] p-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </label>
 
-            {/* Searchable Country & Compliance Pack Picker */}
+            {/* Country Picker */}
             <div className="space-y-1.5">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <Globe2 className="size-3.5" />
-                Country &amp; Compliance Pack
+                Country
               </span>
               <SearchableCombobox
                 value={countryIsoDraft}
@@ -894,19 +1042,18 @@ export function StoreTaxSetupHub({
                 disabled={isReadOnly}
                 onSelect={handleCountrySelect}
                 placeholder="Select country"
-                searchPlaceholder="Search country, ISO code, or currency (e.g. AED, Dubai)..."
-                sheetTitle="Select Country & Compliance Pack"
+                searchPlaceholder="Search country or currency..."
+                sheetTitle="Select Country"
                 emptyLabel="No matching countries found."
-                ariaLabel="Country and Compliance Pack"
+                ariaLabel="Country"
                 testId="country-picker"
               />
               <span className="block text-xs text-muted-foreground">
-                Engine: {activeCompliance.engineLabel} · Default {activeCountry.defaultTaxName}{" "}
-                {activeCountry.defaultRate > 0 ? `(${activeCountry.defaultRate}%)` : "(0%)"}
+                Sets your default currency and tax options automatically.
               </span>
             </div>
 
-            {/* Searchable ISO 4217 Currency Picker */}
+            {/* Currency Picker */}
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-muted-foreground">Currency</span>
               <SearchableCombobox
@@ -915,26 +1062,28 @@ export function StoreTaxSetupHub({
                 disabled={isReadOnly}
                 onSelect={setCurrencyDraft}
                 placeholder="Select currency"
-                searchPlaceholder="Search ISO currency code or name (e.g. PHP, USD, EUR)..."
+                searchPlaceholder="Search currency (e.g. USD, PHP, EUR)..."
                 sheetTitle="Select Currency"
                 emptyLabel="No matching currencies found."
                 ariaLabel="Currency"
                 testId="currency-picker"
               />
               <span className="block text-xs text-muted-foreground">
-                Defaults to {activeCountry.currencyCode} ({activeCountry.currencyName}). Override
+                Default: {activeCountry.currencyCode} ({activeCountry.currencyName}). Change
                 anytime.
               </span>
             </div>
 
-            {/* Dynamic Tax ID Field */}
+            {/* Tax ID Field */}
             <label
               className={cn(
                 "block space-y-1.5",
                 !activeCompliance.hasBranchCode && "sm:col-span-2",
               )}
             >
-              <span className="text-xs font-medium text-muted-foreground">{activeTaxIdLabel}</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                {activeTaxIdLabel} (optional)
+              </span>
               <input
                 type="text"
                 value={taxIdDraft}
@@ -963,10 +1112,12 @@ export function StoreTaxSetupHub({
               </label>
             )}
 
-            {/* Engine-driven Tax Regime Selector */}
+            {/* Plain-English Tax Setup Selector */}
             <div className="space-y-2.5 sm:col-span-2">
               <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-muted-foreground">Tax Regime</span>
+                <span className="text-xs font-medium text-muted-foreground">
+                  How do you charge tax?
+                </span>
                 <select
                   value={activeRegimeId}
                   disabled={isReadOnly}
@@ -984,13 +1135,21 @@ export function StoreTaxSetupHub({
                 </span>
               </label>
 
-              {activeCompliance.statutorySummary && (
+              {activeCompliance.statutorySummary && activeCountry.code !== "US" && (
                 <div className="rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground tabular-nums">
                   <span className="font-semibold text-foreground">
                     {activeCountry.code} Tax Rules:
                   </span>{" "}
                   {activeCompliance.statutorySummary}
                 </div>
+              )}
+
+              {activeCountry.code === "US" && (
+                <UsSalesTaxSetupPanel
+                  value={usTaxDraft}
+                  onChange={setUsTaxDraft}
+                  disabled={isReadOnly}
+                />
               )}
             </div>
           </div>
