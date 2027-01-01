@@ -336,6 +336,8 @@ export function HeroTutorialShowcase() {
         key={`${format}-${retryKey}`}
         poster={cfg.poster}
         muted={isMuted}
+        autoPlay
+        loop
         playsInline
         controls={hasStarted && !mediaError}
         preload="metadata"
