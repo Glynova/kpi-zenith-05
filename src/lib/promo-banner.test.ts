@@ -28,20 +28,22 @@ function makePromo(overrides: Partial<PromoBannerCandidate> = {}): PromoBannerCa
   };
 }
 
-describe("promo header banner helpers", () => {
-  it("allows active public promos by default and excludes affiliate codes unless pinned", () => {
-    expect(isPromoBannerEligible(makePromo(), NOW)).toBe(true);
-    expect(isPromoBannerEligible(makePromo({ active: false }), NOW)).toBe(false);
-    expect(isPromoBannerEligible(makePromo({ starts_at: "2026-12-20T00:00:00Z" }), NOW)).toBe(
-      false,
-    );
-    expect(isPromoBannerEligible(makePromo({ ends_at: "2026-12-10T00:00:00Z" }), NOW)).toBe(false);
-    expect(
-      isPromoBannerEligible(makePromo({ max_redemptions: 50, redemption_count: 50 }), NOW),
-    ).toBe(false);
+describe("promo header banner helpers (strict opt-in pinning)", () => {
+  it("excludes unpinned promos even when active and public", () => {
+    expect(isPromoBannerEligible(makePromo(), NOW)).toBe(false);
     expect(isPromoBannerEligible(makePromo({ affiliate_partner_id: "partner-1" }), NOW)).toBe(
       false,
     );
+    expect(
+      isPromoBannerEligible(makePromo({ show_in_banner: false }), NOW, {
+        hasExplicitPinSetting: true,
+        pinnedId: null,
+      }),
+    ).toBe(false);
+  });
+
+  it("allows promos explicitly pinned via show_in_banner or pinnedId when valid", () => {
+    expect(isPromoBannerEligible(makePromo({ show_in_banner: true }), NOW)).toBe(true);
     expect(
       isPromoBannerEligible(
         makePromo({ affiliate_partner_id: "partner-1", show_in_banner: true }),
@@ -51,14 +53,50 @@ describe("promo header banner helpers", () => {
     expect(
       isPromoBannerEligible(makePromo({ id: "aff-1", affiliate_partner_id: "partner-1" }), NOW, {
         pinnedId: "aff-1",
+        hasExplicitPinSetting: true,
       }),
     ).toBe(true);
+    expect(isPromoBannerEligible(makePromo({ active: false, show_in_banner: true }), NOW)).toBe(
+      false,
+    );
+    expect(
+      isPromoBannerEligible(
+        makePromo({ starts_at: "2026-12-20T00:00:00Z", show_in_banner: true }),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isPromoBannerEligible(
+        makePromo({ ends_at: "2026-12-10T00:00:00Z", show_in_banner: true }),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isPromoBannerEligible(
+        makePromo({ max_redemptions: 50, redemption_count: 50, show_in_banner: true }),
+        NOW,
+      ),
+    ).toBe(false);
   });
 
-  it("prioritizes pinned banner promo first, then flagged promos, then newest active public promo", () => {
+  it("returns null when header_promo_banner explicitly unpins all promos, overriding stale show_in_banner rows", () => {
+    const staleFlagged = makePromo({
+      id: "stale-flagged",
+      code: "STALE25",
+      show_in_banner: true,
+    });
+    expect(
+      selectPublicHeaderPromo([staleFlagged], NOW, {
+        pinnedId: null,
+        hasExplicitPinSetting: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("prioritizes pinnedId first and falls back to show_in_banner only when no explicit setting exists", () => {
     const olderPinned = makePromo({
       id: "pinned-id",
-      code: "PINNED15",
+      code: "pinned15",
       created_at: "2026-12-01T00:00:00Z",
       discount_value: 15,
       affiliate_partner_id: "partner-1",
@@ -70,83 +108,68 @@ describe("promo header banner helpers", () => {
       created_at: "2026-12-05T00:00:00Z",
       discount_value: 25,
     });
-    const newestPublic = makePromo({
+    const unpinnedPublic = makePromo({
       id: "public-new",
-      code: "new30",
+      code: "NEW30",
       show_in_banner: false,
       created_at: "2026-12-12T00:00:00Z",
       discount_value: 30,
     });
-    const affiliateNew = makePromo({
-      id: "aff-new",
-      code: "CREATOR50",
-      affiliate_partner_id: "partner-2",
-      show_in_banner: false,
-      created_at: "2026-12-13T00:00:00Z",
-      discount_value: 50,
+
+    const pickedPinned = selectPublicHeaderPromo([unpinnedPublic, flaggedOlder, olderPinned], NOW, {
+      pinnedId: "pinned-id",
+      hasExplicitPinSetting: true,
     });
-
-    const pickedPinned = selectPublicHeaderPromo(
-      [newestPublic, flaggedOlder, olderPinned, affiliateNew],
-      NOW,
-      { pinnedId: "pinned-id" },
-    );
-    expect(pickedPinned?.code).toBe("PINNED15");
-
-    const pickedFlagged = selectPublicHeaderPromo([newestPublic, flaggedOlder, affiliateNew], NOW);
-    expect(pickedFlagged?.code).toBe("FLAGGED25");
-
-    const pickedAutoLatest = selectPublicHeaderPromo(
-      [
-        makePromo({ id: "pub-old", code: "OLD10", created_at: "2026-12-02T00:00:00Z" }),
-        newestPublic,
-        affiliateNew,
-      ],
-      NOW,
-    );
-    expect(pickedAutoLatest).toEqual({
-      code: "NEW30",
+    expect(pickedPinned).toEqual({
+      code: "PINNED15",
       description: "Save on All-Access",
       discountType: "percentage",
-      discountValue: 30,
+      discountValue: 15,
       endsAt: "2026-12-31T23:59:59Z",
     });
-    expect(Object.keys(pickedAutoLatest!).sort()).toEqual([
+    expect(Object.keys(pickedPinned!).sort()).toEqual([
       "code",
       "description",
       "discountType",
       "discountValue",
       "endsAt",
     ]);
+
+    const pickedFlagged = selectPublicHeaderPromo([unpinnedPublic, flaggedOlder], NOW, {
+      hasExplicitPinSetting: false,
+    });
+    expect(pickedFlagged?.code).toBe("FLAGGED25");
   });
 
-  it("falls back to newest active public promo when pinned promo is expired or inactive", () => {
-    const expiredPinned = makePromo({
-      id: "expired-pin",
-      code: "OLD99",
-      ends_at: "2026-12-05T00:00:00Z",
-      show_in_banner: true,
-    });
-    const activePublic = makePromo({
+  it("returns null instead of auto-selecting an unpinned promo when the pinned promo is paused, future, expired, or maxed out", () => {
+    const activeUnpinned = makePromo({
       id: "live-pub",
       code: "ACTIVE20",
-      created_at: "2026-12-11T00:00:00Z",
+      show_in_banner: false,
     });
 
-    const picked = selectPublicHeaderPromo([expiredPinned, activePublic], NOW, {
-      pinnedId: "expired-pin",
-    });
-    expect(picked?.code).toBe("ACTIVE20");
+    const cases: Array<Partial<PromoBannerCandidate>> = [
+      { id: "bad-pin", active: false, show_in_banner: true },
+      { id: "bad-pin", starts_at: "2026-12-20T00:00:00Z", show_in_banner: true },
+      { id: "bad-pin", ends_at: "2026-12-05T00:00:00Z", show_in_banner: true },
+      { id: "bad-pin", max_redemptions: 10, redemption_count: 10, show_in_banner: true },
+    ];
+
+    for (const override of cases) {
+      const result = selectPublicHeaderPromo([makePromo(override), activeUnpinned], NOW, {
+        pinnedId: "bad-pin",
+        hasExplicitPinSetting: true,
+      });
+      expect(result).toBeNull();
+    }
   });
 
-  it("returns null when no promo qualifies so the 14-day trial fallback renders", () => {
+  it("returns null when only unpinned promos exist so the 14-day trial banner renders", () => {
     expect(
       selectPublicHeaderPromo(
         [
-          makePromo({ active: false }),
-          makePromo({ ends_at: "2025-01-01T00:00:00Z" }),
-          makePromo({ affiliate_partner_id: "partner-only" }),
-          makePromo({ max_redemptions: 10, redemption_count: 10 }),
+          makePromo({ id: "pub-1", show_in_banner: false }),
+          makePromo({ id: "aff-1", affiliate_partner_id: "partner-only", show_in_banner: false }),
         ],
         NOW,
       ),

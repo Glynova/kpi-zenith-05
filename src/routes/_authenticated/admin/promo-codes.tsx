@@ -23,7 +23,6 @@ import {
 } from "@/lib/platform-admin.functions";
 import { ALL_ACCESS_SLUGS, ALL_ACCESS_TERMS, type AllAccessSlug } from "@/lib/billing";
 import { PROMO_DURATIONS, type PromoDuration } from "@/lib/affiliate";
-import { selectPublicHeaderPromo } from "@/lib/promo-banner";
 import { useAdminSession } from "@/lib/use-admin-session";
 import { cn } from "@/lib/utils";
 
@@ -138,8 +137,6 @@ function AdminPromoCodesPage() {
     for (const p of partners) map.set(p.id, p);
     return map;
   }, [partners]);
-
-  const activeBannerCode = useMemo(() => selectPublicHeaderPromo(codes)?.code ?? null, [codes]);
 
   if (query.isLoading) {
     return (
@@ -332,7 +329,7 @@ function AdminPromoCodesPage() {
     <PageStage size="balanced">
       <BackHeader
         title="Promo codes"
-        subtitle={`${codes.length} code${codes.length === 1 ? "" : "s"} · Active public promos appear in the website banner automatically`}
+        subtitle={`${codes.length} code${codes.length === 1 ? "" : "s"} · Only a promo pinned to the header banner appears on public pages`}
         backTo="/admin"
         right={
           canManagePromos ? (
@@ -418,22 +415,16 @@ function AdminPromoCodesPage() {
                           "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50",
                           c.show_in_banner
                             ? "border-amber-400/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                            : !c.show_in_banner && activeBannerCode === c.code.trim().toUpperCase()
-                              ? "border-sky-400/50 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                              : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+                            : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
                         )}
                         title={
                           c.show_in_banner
-                            ? "Unpin from website header banner (auto-selects newest active public promo)"
-                            : "Pin this promo to override the automatic active banner promo"
+                            ? "Unpin from website header banner (reverts to 14-day free trial banner)"
+                            : "Pin this promo code to appear in the website header banner"
                         }
                       >
                         <Megaphone className="size-3.5" />
-                        {c.show_in_banner
-                          ? "Pinned in banner"
-                          : activeBannerCode === c.code.trim().toUpperCase()
-                            ? "Auto in banner"
-                            : "Pin to banner"}
+                        {c.show_in_banner ? "Pinned in banner" : "Pin to banner"}
                       </button>
                       <button
                         type="button"
@@ -459,8 +450,6 @@ function AdminPromoCodesPage() {
                     <>
                       {c.show_in_banner ? (
                         <StatusPill tone="amber">Pinned in banner</StatusPill>
-                      ) : activeBannerCode === c.code.trim().toUpperCase() ? (
-                        <StatusPill tone="blue">Auto in banner</StatusPill>
                       ) : null}
                       <StatusPill tone={c.active ? "green" : "slate"}>
                         {c.active ? "Active" : "Paused"}

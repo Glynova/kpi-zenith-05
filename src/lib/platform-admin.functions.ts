@@ -639,19 +639,35 @@ function isMissingBannerColumnError(error: unknown): boolean {
   return code === "PGRST204" || code === "42703" || msg.includes("show_in_banner");
 }
 
-async function readHeaderPromoId(admin: any): Promise<string | null> {
+async function readHeaderPromoSetting(
+  admin: any,
+): Promise<{ exists: boolean; promoId: string | null }> {
   try {
     const { data, error } = await admin
       .from("platform_settings")
       .select("value")
       .eq("key", HEADER_PROMO_SETTING_KEY)
       .maybeSingle();
-    if (error || !data) return null;
-    const raw = (data.value as { promo_id?: unknown } | null)?.promo_id;
-    return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
+    if (error || !data) return { exists: false, promoId: null };
+    let parsedValue: unknown = data.value;
+    if (typeof parsedValue === "string") {
+      try {
+        parsedValue = JSON.parse(parsedValue);
+      } catch {
+        return { exists: true, promoId: null };
+      }
+    }
+    const raw = (parsedValue as { promo_id?: unknown } | null)?.promo_id;
+    const promoId = typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
+    return { exists: true, promoId };
   } catch {
-    return null;
+    return { exists: false, promoId: null };
   }
+}
+
+async function readHeaderPromoId(admin: any): Promise<string | null> {
+  const setting = await readHeaderPromoSetting(admin);
+  return setting.promoId;
 }
 
 async function writeHeaderPromoId(admin: any, promoId: string | null): Promise<void> {
@@ -670,7 +686,7 @@ export const adminPromoCodes = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const admin = await requirePlatformAdmin(context);
-    const [codes, redemptions, partners, headerPromoId] = await Promise.all([
+    const [codes, redemptions, partners, headerSetting] = await Promise.all([
       safeAdminList(
         admin.from("promo_codes").select("*").order("created_at", { ascending: false }),
       ),
@@ -684,12 +700,18 @@ export const adminPromoCodes = createServerFn({ method: "GET" })
       safeAdminList(
         admin.from("affiliate_partners").select("id, display_name, referral_code, status"),
       ),
-      readHeaderPromoId(admin),
+      readHeaderPromoSetting(admin),
     ]);
-    const normalizedCodes = (codes ?? []).map((c: any) => ({
-      ...c,
-      show_in_banner: headerPromoId ? c.id === headerPromoId : Boolean(c.show_in_banner),
-    }));
+    const normalizedCodes = (codes ?? []).map((c: any) => {
+      const hasBannerCol = Object.prototype.hasOwnProperty.call(c, "show_in_banner");
+      const pinned = headerSetting.exists
+        ? c.id === headerSetting.promoId && (!hasBannerCol || Boolean(c.show_in_banner))
+        : Boolean(c.show_in_banner);
+      return {
+        ...c,
+        show_in_banner: pinned,
+      };
+    });
     return { codes: normalizedCodes, redemptions: redemptions ?? [], partners: partners ?? [] };
   });
 
@@ -834,55 +856,61 @@ export const getPublicHeaderPromo = createServerFn({ method: "GET" }).handler(as
     const { selectPublicHeaderPromo } = await import("@/lib/promo-banner");
     const admin = supabaseAdmin as any;
 
-    const headerPromoId = await readHeaderPromoId(admin);
+    const headerSetting = await readHeaderPromoSetting(admin);
+
+    // Explicit unpin overrides any legacy show_in_banner flags — show 14-day trial fallback.
+    if (headerSetting.exists && !headerSetting.promoId) {
+      return null;
+    }
 
     const fullColumns =
       "id, code, description, discount_type, discount_value, starts_at, ends_at, active, show_in_banner, affiliate_partner_id, max_redemptions, redemption_count, created_at";
     const fallbackColumns =
       "id, code, description, discount_type, discount_value, starts_at, ends_at, active, affiliate_partner_id, max_redemptions, redemption_count, created_at";
 
-    let listRes = await admin
-      .from("promo_codes")
-      .select(fullColumns)
-      .eq("active", true)
-      .order("created_at", { ascending: false })
-      .limit(25);
+    const rows: any[] = [];
 
-    if (listRes.error && isMissingBannerColumnError(listRes.error)) {
-      listRes = await admin
-        .from("promo_codes")
-        .select(fallbackColumns)
-        .eq("active", true)
-        .order("created_at", { ascending: false })
-        .limit(25);
-    }
-
-    const rows = Array.isArray(listRes.data) ? [...listRes.data] : [];
-
-    if (headerPromoId && !rows.some((row) => row?.id === headerPromoId)) {
+    if (headerSetting.promoId) {
       let pinnedRes = await admin
         .from("promo_codes")
         .select(fullColumns)
-        .eq("id", headerPromoId)
+        .eq("id", headerSetting.promoId)
         .eq("active", true)
+        .eq("show_in_banner", true)
         .maybeSingle();
 
       if (pinnedRes.error && isMissingBannerColumnError(pinnedRes.error)) {
         pinnedRes = await admin
           .from("promo_codes")
           .select(fallbackColumns)
-          .eq("id", headerPromoId)
+          .eq("id", headerSetting.promoId)
           .eq("active", true)
           .maybeSingle();
       }
 
       if (!pinnedRes.error && pinnedRes.data) {
-        rows.unshift(pinnedRes.data);
+        rows.push(pinnedRes.data);
+      }
+    } else {
+      // No explicit platform_settings pin row yet — check only explicitly flagged rows.
+      const flaggedRes = await admin
+        .from("promo_codes")
+        .select(fullColumns)
+        .eq("active", true)
+        .eq("show_in_banner", true)
+        .order("created_at", { ascending: false })
+        .limit(10);
+
+      if (!flaggedRes.error && Array.isArray(flaggedRes.data)) {
+        rows.push(...flaggedRes.data);
       }
     }
 
     if (rows.length === 0) return null;
-    return selectPublicHeaderPromo(rows, Date.now(), { pinnedId: headerPromoId });
+    return selectPublicHeaderPromo(rows, Date.now(), {
+      pinnedId: headerSetting.promoId,
+      hasExplicitPinSetting: headerSetting.exists,
+    });
   } catch {
     return null;
   }

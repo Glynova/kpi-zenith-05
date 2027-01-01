@@ -26,7 +26,7 @@ export function PublicPromoBanner({ mode = "landing", onUsePromo }: PublicPromoB
   const headerPromoQuery = useQuery({
     queryKey: ["public-header-promo"],
     queryFn: () => getPublicHeaderPromo(),
-    staleTime: 60_000,
+    staleTime: 0,
     enabled: configured && isOnline,
   });
 

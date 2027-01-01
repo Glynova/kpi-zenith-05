@@ -27,9 +27,7 @@ import type { StatutoryRulesetRecord } from "./payroll/types";
  */
 type SerializableStatutoryRulesetRecord = Omit<StatutoryRulesetRecord, "data"> & { data: Json };
 
-function toSerializableRuleset(
-  record: StatutoryRulesetRecord,
-): SerializableStatutoryRulesetRecord {
+function toSerializableRuleset(record: StatutoryRulesetRecord): SerializableStatutoryRulesetRecord {
   return { ...record, data: (record.data ?? null) as Json };
 }
 

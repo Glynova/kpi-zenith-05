@@ -583,25 +583,11 @@ export async function runSupabaseSyncAndRestore(options: {
     };
   }
 
-  // 1. Ensure required Storage buckets exist
-  for (const missingBucket of auditBefore.issues.missingStorageBuckets) {
-    const config =
-      missingBucket === PRODUCT_IMAGES_BUCKET
-        ? {
-            public: false,
-            fileSizeLimit: 10 * 1024 * 1024,
-            allowedMimeTypes: ["image/png", "image/jpeg", "image/jpg", "image/webp"],
-          }
-        : {
-            public: false,
-            fileSizeLimit: 50 * 1024 * 1024,
-            allowedMimeTypes: ["application/json", "text/csv", "application/octet-stream"],
-          };
-    const { error } = await admin.storage.createBucket(missingBucket, config);
-    if (error && !/already exists/i.test(error.message)) {
-      throw new Error(`Failed creating storage bucket "${missingBucket}": ${error.message}`);
-    }
-    applied.bucketsCreated.push(missingBucket);
+  // 1. Ensure required Storage buckets exist (private product-images and backups)
+  if (auditBefore.issues.missingStorageBuckets.length > 0) {
+    const { ensureRequiredStorageBuckets } = await import("@/lib/storage.server");
+    const ensured = await ensureRequiredStorageBuckets(admin);
+    applied.bucketsCreated.push(...ensured.created);
   }
 
   // 2. Restore missing Auth users first so live UUIDs exist for FK relationships (skipped when skipUsers is true)

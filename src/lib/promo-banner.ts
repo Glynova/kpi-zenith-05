@@ -25,11 +25,12 @@ export type PromoBannerCandidate = {
 export type PromoBannerEligibilityOptions = {
   pinnedId?: string | null;
   isPinned?: boolean;
+  /**
+   * When true, `platform_settings.header_promo_banner` exists and is authoritative
+   * (even when `pinnedId` is null after an admin explicitly unpins all promos).
+   */
+  hasExplicitPinSetting?: boolean;
 };
-
-function hasAffiliatePartner(row: PromoBannerCandidate): boolean {
-  return typeof row.affiliate_partner_id === "string" && row.affiliate_partner_id.trim().length > 0;
-}
 
 function isPinnedCandidate(
   row: PromoBannerCandidate,
@@ -37,22 +38,24 @@ function isPinnedCandidate(
 ): boolean {
   if (options?.isPinned) return true;
   if (options?.pinnedId && row.id && row.id === options.pinnedId) return true;
+  if (options?.hasExplicitPinSetting) return false;
   return Boolean(row.show_in_banner);
 }
 
+/**
+ * A promo code is eligible for the public header banner ONLY when explicitly pinned
+ * ("Pin to header banner") AND active, within its schedule, and under its cap.
+ */
 export function isPromoBannerEligible(
   row: PromoBannerCandidate,
   nowMs: number = Date.now(),
   options?: PromoBannerEligibilityOptions,
 ): boolean {
+  if (!isPinnedCandidate(row, options)) return false;
   if (!row.active) return false;
   if (!row.code || !row.code.trim()) return false;
   const val = Number(row.discount_value);
   if (!Number.isFinite(val) || val <= 0) return false;
-
-  if (hasAffiliatePartner(row) && !isPinnedCandidate(row, options)) {
-    return false;
-  }
 
   if (row.max_redemptions != null) {
     const cap = Number(row.max_redemptions);
@@ -73,17 +76,23 @@ export function isPromoBannerEligible(
 
 function bannerPriorityTier(row: PromoBannerCandidate, pinnedId?: string | null): number {
   if (pinnedId && row.id && row.id === pinnedId) return 0;
-  if (row.show_in_banner) return 1;
-  return 2;
+  return 1;
 }
 
+/**
+ * Selects the explicitly pinned public header promo, or returns null so the
+ * 14-day free trial banner renders instead. Unpinned promos are never auto-selected.
+ */
 export function selectPublicHeaderPromo(
   rows: PromoBannerCandidate[],
   nowMs: number = Date.now(),
-  options?: { pinnedId?: string | null },
+  options?: { pinnedId?: string | null; hasExplicitPinSetting?: boolean },
 ): PublicHeaderPromo | null {
   const pinnedId = options?.pinnedId ?? null;
-  const eligible = rows.filter((row) => isPromoBannerEligible(row, nowMs, { pinnedId }));
+  const hasExplicitPinSetting = options?.hasExplicitPinSetting;
+  const eligible = rows.filter((row) =>
+    isPromoBannerEligible(row, nowMs, { pinnedId, hasExplicitPinSetting }),
+  );
   if (eligible.length === 0) return null;
 
   eligible.sort((a, b) => {
