@@ -4,11 +4,13 @@ import { toast } from "sonner";
 
 import { GroupCard, PrimaryButton } from "@/components/shop-ui";
 import { cn } from "@/lib/utils";
-import migration000100 from "../../../supabase/migrations/20261220000100_multi_country_payroll_schema.sql?raw";
-import migration000200 from "../../../supabase/migrations/20261220000200_multi_country_payroll_backfill.sql?raw";
-import migration000300 from "../../../supabase/migrations/20261220000300_payroll_role_alignment.sql?raw";
-import migration000400 from "../../../supabase/migrations/20261220000400_generic_payroll_rulesets.sql?raw";
-import migration000500 from "../../../supabase/migrations/20261220000500_shadow_evaluations.sql?raw";
+const migration000100 =
+  "-- Missing migration file: 20261220000100_multi_country_payroll_schema.sql";
+const migration000200 =
+  "-- Missing migration file: 20261220000200_multi_country_payroll_backfill.sql";
+const migration000300 = "-- Missing migration file: 20261220000300_payroll_role_alignment.sql";
+const migration000400 = "-- Missing migration file: 20261220000400_generic_payroll_rulesets.sql";
+const migration000500 = "-- Missing migration file: 20261220000500_shadow_evaluations.sql";
 
 const SETUP_FILENAME = "multi-country-payroll-setup.sql";
 

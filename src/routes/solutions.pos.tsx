@@ -1,22 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { SolutionOverviewPage } from "@/components/landing/solution-page";
-import { LANDING_MODULES } from "@/lib/landing-data";
 
 export const Route = createFileRoute("/solutions/pos")({
   component: PosSolutionPage,
 });
 
 function PosSolutionPage() {
-  const mod = LANDING_MODULES.find((m) => m.key === "POS") ?? LANDING_MODULES[0];
   return (
     <SolutionOverviewPage
       eyebrow="Point of Sale"
-      title={mod.headline}
-      summary={mod.summary}
-      highlights={mod.bullets}
-      statValue={mod.statValue}
-      statLabel={mod.statLabel}
+      title="Offline Retail & F&B Point of Sale"
+      summary="Fast barcode checkout, split payments, batch expiry and serial tracking, receipt printing, shift X/Z readings, and automatic branch sync when you reconnect."
+      highlights={[
+        "Works offline with automatic sync once WiFi returns",
+        "Barcode scanning, variants, add-ons, and split tenders",
+        "Batch expiry, serial numbers, and FIFO/AVCO deduction",
+        "Shift cash drawer tracking with X/Z reading reports",
+      ]}
+      statValue="99.9%"
+      statLabel="Offline checkout uptime"
     />
   );
 }

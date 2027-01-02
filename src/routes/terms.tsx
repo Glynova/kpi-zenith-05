@@ -1,61 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { LegalPage, type LegalSection } from "@/components/legal-page";
+import { LegalPage } from "@/components/legal-page";
 import {
-  LEGAL_ADDRESS,
   LEGAL_ENTITY_NAME,
-  LEGAL_PARENT_ENTITY,
   LEGAL_VENUE,
   SUPPORT_EMAIL,
   TERMS_EFFECTIVE,
   TERMS_VERSION,
 } from "@/lib/legal";
-
-const SECTIONS: LegalSection[] = [
-  {
-    id: "acceptance",
-    title: "1. Acceptance of Terms",
-    body: (
-      <p>
-        By accessing or using {LEGAL_ENTITY_NAME} (operated by {LEGAL_PARENT_ENTITY}), you agree to
-        these Terms of Service. If you use the service on behalf of a business, you represent that
-        you have authority to bind that business to these terms.
-      </p>
-    ),
-  },
-  {
-    id: "accounts",
-    title: "2. Accounts and Workspace Security",
-    body: (
-      <p>
-        You are responsible for maintaining the confidentiality of your account credentials and for
-        activity occurring inside your business workspace, including staff permissions and device
-        access.
-      </p>
-    ),
-  },
-  {
-    id: "subscriptions",
-    title: "3. Subscriptions and Billing",
-    body: (
-      <p>
-        Each subscription covers one business workspace and begins with a 14-day free trial where
-        applicable. When a trial or subscription expires, historical records remain viewable and
-        exportable in read-only mode until renewed.
-      </p>
-    ),
-  },
-  {
-    id: "contact",
-    title: "4. Contact and Venue",
-    body: (
-      <p>
-        Disputes are governed by applicable law with venue in {LEGAL_VENUE}. Questions may be sent
-        to {SUPPORT_EMAIL} or mailed to {LEGAL_ADDRESS}.
-      </p>
-    ),
-  },
-];
 
 export const Route = createFileRoute("/terms")({
   component: TermsPage,
@@ -66,17 +18,63 @@ function TermsPage() {
     <LegalPage
       docKey="terms"
       title="Terms of Service"
-      subtitle={`Rules and conditions governing your use of ${LEGAL_ENTITY_NAME} ERP & POS.`}
+      subtitle="The terms governing access to and use of Daraven ERP & POS software, cloud sync, and related services."
       effectiveDate={TERMS_EFFECTIVE}
       version={TERMS_VERSION}
-      summaryTitle="Key highlights"
+      summaryTitle="Summary"
       summaryBody={
         <p>
-          These terms cover workspace access, subscription billing (1 business per subscription),
-          read-only data retention after expiry, and contact details for {LEGAL_PARENT_ENTITY}.
+          By creating an account or using Daraven, you agree to these terms on behalf of yourself or
+          your business entity. You retain ownership of your business records and transaction data.
         </p>
       }
-      sections={SECTIONS}
+      sections={[
+        {
+          id: "service-access",
+          title: "1. Service Access",
+          body: (
+            <p>
+              {LEGAL_ENTITY_NAME} grants you a limited, non-exclusive right to access and use
+              Daraven for your internal business operations in accordance with your selected plan.
+            </p>
+          ),
+        },
+        {
+          id: "accounts-and-security",
+          title: "2. Accounts & Security",
+          body: (
+            <p>
+              You are responsible for maintaining the confidentiality of account credentials, staff
+              PINs, and permissions assigned inside your workspace.
+            </p>
+          ),
+        },
+        {
+          id: "data-and-compliance",
+          title: "3. Business Data & Compliance",
+          body: (
+            <p>
+              You remain responsible for verifying tax rates, statutory payroll deductions, and
+              regulatory filings generated from your workspace before submitting them to any
+              authority.
+            </p>
+          ),
+        },
+        {
+          id: "governing-law",
+          title: "4. Governing Venue & Contact",
+          body: (
+            <p>
+              Disputes are subject to competent courts in {LEGAL_VENUE}. For support or legal
+              notices, contact{" "}
+              <a className="underline" href={`mailto:${SUPPORT_EMAIL}`}>
+                {SUPPORT_EMAIL}
+              </a>
+              .
+            </p>
+          ),
+        },
+      ]}
     />
   );
 }

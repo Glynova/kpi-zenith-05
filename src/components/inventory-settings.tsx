@@ -2,17 +2,10 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Wand2 } from "lucide-react";
 
 import { callRpc, typedDb, type TypedInsert } from "@/lib/db";
 import { useBusiness } from "@/lib/business-context";
-import {
-  BUSINESS_TYPES,
-  COSTING_METHODS,
-  FEATURE_GROUPS,
-  defaultsForType,
-  type FeatureKey,
-} from "@/lib/business-config";
+import { COSTING_METHODS, FEATURE_GROUPS, type FeatureKey } from "@/lib/business-config";
 import {
   CAPABILITY_USED_BY,
   capabilityLabel,
@@ -36,26 +29,21 @@ import {
 } from "@/components/ui/select";
 
 /**
- * Business profile + inventory configuration. Business type only recommends
- * defaults — every capability stays editable by the owner.
+ * Inventory configuration: costing method, capability switches, stock/discount
+ * rules, and manager approval PIN. Business profile lives in Store & Tax Setup.
  */
 export function InventorySettings() {
-  const { business, businessId, isAdmin, role, settings, refresh, refreshSettings } = useBusiness();
+  const { businessId, isAdmin, role, settings, refreshSettings } = useBusiness();
   const queryClient = useQueryClient();
-  const [type, setType] = useState<string>(business?.type ?? "other");
   const [config, setConfig] = useState<Record<string, any>>({});
   const [saving, setSaving] = useState(false);
   const [pin, setPin] = useState("");
   const [savingPin, setSavingPin] = useState(false);
 
   useEffect(() => {
-    setType(business?.type ?? "other");
-  }, [business?.type]);
-
-  useEffect(() => {
     setConfig({ ...settings });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.business_id, business?.type]);
+  }, [settings.business_id]);
 
   const costingLocked = useQuery({
     queryKey: ["costing-locked", businessId],
@@ -84,16 +72,6 @@ export function InventorySettings() {
     const next: Record<string, any> = { ...config, [key]: false };
     for (const dep of dependentsOf(key)) next[dep] = false;
     setConfig(next);
-  }
-
-  function applyRecommended() {
-    const rec = defaultsForType(type);
-    setConfig({
-      ...config,
-      ...rec,
-      costing_method: costingLocked ? settings.costing_method : rec.costing_method,
-    });
-    toast.info("Recommended settings loaded — review and save.");
   }
 
   async function save() {
@@ -142,16 +120,11 @@ export function InventorySettings() {
       settings.negative_stock_allowed_roles ?? ["owner", "admin", "manager", "cashier"];
 
     if (!businessId) return;
-    const { error: typeError } = await typedDb
-      .from("businesses")
-      .update({ type })
-      .eq("id", businessId);
     const { error } = await typedDb
       .from("business_settings")
       .upsert(payload as TypedInsert<"business_settings">, { onConflict: "business_id" });
     setSaving(false);
-    if (typeError || error) return toast.error((typeError ?? error)!.message);
-    refresh();
+    if (error) return toast.error(error.message);
     refreshSettings();
     queryClient.invalidateQueries({ queryKey: ["memberships"] });
     toast.success("Inventory configuration saved");
@@ -174,35 +147,17 @@ export function InventorySettings() {
     settings.negative_stock_allowed_roles ?? ["owner", "admin", "manager", "cashier"]) as string[];
   const canSetApprovalPin = ["owner", "admin", "manager"].includes(role ?? "");
 
-  const selected = BUSINESS_TYPES.find((t) => t.value === type);
-
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Business profile</CardTitle>
+          <CardTitle className="text-base">Costing method</CardTitle>
           <CardDescription>
-            Your business type suggests a starting configuration. You can change anything below.
+            Choose how inventory cost is calculated when items are sold or adjusted.
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="min-w-0">
-            <Label className="text-xs">Business type</Label>
-            <Select value={type} onValueChange={setType} disabled={!isAdmin}>
-              <SelectTrigger className="mt-1.5">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {BUSINESS_TYPES.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>
-                    {t.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {selected && <p className="mt-1.5 text-xs text-muted-foreground">{selected.summary}</p>}
-          </div>
-          <div className="min-w-0">
+        <CardContent>
+          <div className="max-w-md min-w-0">
             <Label className="text-xs">Costing method</Label>
             <Select
               value={config.costing_method ?? settings.costing_method}
@@ -233,16 +188,6 @@ export function InventorySettings() {
                 already recorded under the current method. Bring that stock to zero first.
               </p>
             )}
-          </div>
-          <div className="sm:col-span-2">
-            <Button
-              variant="outline"
-              className="gap-2"
-              onClick={applyRecommended}
-              disabled={!isAdmin}
-            >
-              <Wand2 className="size-4" /> Load recommended settings for this business type
-            </Button>
           </div>
         </CardContent>
       </Card>

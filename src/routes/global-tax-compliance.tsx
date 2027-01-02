@@ -1,22 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { SolutionOverviewPage } from "@/components/landing/solution-page";
-import { LANDING_MODULES } from "@/lib/landing-data";
 
 export const Route = createFileRoute("/global-tax-compliance")({
   component: GlobalTaxCompliancePage,
 });
 
 function GlobalTaxCompliancePage() {
-  const mod = LANDING_MODULES.find((m) => m.key === "Accounting") ?? LANDING_MODULES[0];
   return (
     <SolutionOverviewPage
-      eyebrow="Global Tax & Compliance"
-      title={mod.headline}
-      summary={mod.summary}
-      highlights={mod.bullets}
-      statValue={mod.statValue}
-      statLabel={mod.statLabel}
+      eyebrow="Tax & Compliance"
+      title="Global Tax & BIR CAS Readiness"
+      summary="Country-ready tax profiles, withholding tax tracking, VAT/GST summaries, immutable audit logs, and export-ready reports built for accountants."
+      highlights={[
+        "Multi-country VAT, GST, and sales tax code configuration",
+        "BIR CAS-ready sales invoice series and tax exports",
+        "Withholding tax tracking and 2307 certificate workflow",
+        "Period closing locks and row-level audit trails",
+      ]}
+      statValue="24/7"
+      statLabel="Audit-ready reporting"
     />
   );
 }
