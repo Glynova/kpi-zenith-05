@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-
 import { LegalPage } from "@/components/legal-page";
 import {
   LEGAL_ADDRESS,
   LEGAL_ENTITY_NAME,
+  LEGAL_PARENT_ENTITY,
+  LEGAL_VENUE,
   PRIVACY_EFFECTIVE,
   PRIVACY_VERSION,
   SUPPORT_EMAIL,
@@ -18,60 +19,48 @@ function PrivacyPage() {
     <LegalPage
       docKey="privacy"
       title="Privacy Policy"
-      subtitle="How Daraven collects, uses, protects, and retains business and personal data across our ERP & POS platform."
+      subtitle={`How ${LEGAL_ENTITY_NAME} (operated by ${LEGAL_PARENT_ENTITY}) collects, stores, and protects workspace, customer, and compliance records.`}
       effectiveDate={PRIVACY_EFFECTIVE}
       version={PRIVACY_VERSION}
-      summaryTitle="Summary"
+      summaryTitle="Plain-language privacy commitments"
       summaryBody={
         <p>
-          {LEGAL_ENTITY_NAME} processes your account, workspace, and transaction data only to
-          operate and secure the Daraven platform. We do not sell personal information to third
-          parties.
+          Your business records stay tenant-isolated and are never sold or shared with third-party
+          advertisers. Tax documents, receipts, and backups remain accessible for export even if a
+          subscription lapses.
         </p>
       }
       sections={[
         {
-          id: "information-we-collect",
-          title: "1. Information We Collect",
+          id: "data-we-collect",
+          title: "1. Data we process",
           body: (
             <p>
-              We collect account credentials, business profile settings, inventory, sales, payroll,
-              and tax records you enter into the workspace, along with basic security and sync logs.
+              We process account identity, shop configuration, catalog, POS sales, inventory,
+              accounting, payroll, and tax compliance records entered by authorized workspace users.
             </p>
           ),
         },
         {
-          id: "how-we-use-data",
-          title: "2. How We Use Data",
+          id: "security",
+          title: "2. Isolation & security",
           body: (
             <p>
-              Data is used to provide POS, inventory, accounting, and tax compliance features, keep
-              offline devices synchronized, deliver receipts and notifications, and protect accounts
-              against abuse.
-            </p>
-          ),
-        },
-        {
-          id: "security-and-retention",
-          title: "3. Security & Retention",
-          body: (
-            <p>
-              We apply role-based access controls, encryption in transit, and audit trails for
-              financial and compliance records. You may request account export or deletion subject
-              to applicable tax retention laws.
+              Access is scoped by active workspace membership and role permissions. Sensitive
+              government identifiers and third-party integration tokens use server-side encryption.
             </p>
           ),
         },
         {
           id: "contact",
-          title: "4. Contact",
+          title: "3. Contact & requests",
           body: (
             <p>
-              Questions about privacy can be sent to{" "}
-              <a className="underline" href={`mailto:${SUPPORT_EMAIL}`}>
+              Questions or data export/deletion requests can be sent to{" "}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
                 {SUPPORT_EMAIL}
               </a>{" "}
-              or {LEGAL_ADDRESS}.
+              ({LEGAL_ADDRESS}, {LEGAL_VENUE}).
             </p>
           ),
         },

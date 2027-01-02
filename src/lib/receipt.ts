@@ -11,6 +11,7 @@ import {
   receiptWidthMm,
 } from "@/lib/receipt-settings";
 import { printHtmlDocument } from "@/lib/print-frame";
+import { isMissingSchemaRpcError, isMissingSchemaTableError } from "@/lib/schema-cache-fallback";
 import { formatReceiptSerialSubline } from "@/lib/thermal-printer";
 
 type ReceiptInput = {
@@ -93,10 +94,17 @@ async function buildReceiptHtml(
             .in("id", missingSerialIds)
         : Promise.resolve({ data: [] as Row[], error: null }),
     ]);
-    if (complianceError) throw complianceError;
-    if (providerError) throw providerError;
-    compliance = (complianceRow ?? {}) as Row;
-    provider = (providerRow ?? {}) as Row;
+    if (complianceError && !isMissingSchemaTableError(complianceError, "business_compliance")) {
+      throw complianceError;
+    }
+    if (
+      providerError &&
+      !isMissingSchemaRpcError(providerError, "get_software_provider_settings")
+    ) {
+      throw providerError;
+    }
+    compliance = ((complianceError ? null : complianceRow) ?? {}) as Row;
+    provider = ((providerError ? null : providerRow) ?? {}) as Row;
     if (!serialLookupRes.error && Array.isArray(serialLookupRes.data)) {
       for (const sRow of serialLookupRes.data as Row[]) {
         if (sRow.id && typeof sRow.serial_number === "string" && sRow.serial_number.trim()) {
@@ -106,15 +114,24 @@ async function buildReceiptHtml(
     }
     if (autoPrint) {
       const recordId = String(sale.sale_number ?? sale.id);
-      if (reprint) {
-        await logDocumentEvent(businessId, "REPRINT", "sales", recordId, {
-          user_agent: navigator.userAgent,
-        });
-      } else {
-        wasReprint =
-          (await logPrintEvent(businessId, "sales", recordId, {
+      try {
+        if (reprint) {
+          await logDocumentEvent(businessId, "REPRINT", "sales", recordId, {
             user_agent: navigator.userAgent,
-          })) === "REPRINT";
+          });
+        } else {
+          wasReprint =
+            (await logPrintEvent(businessId, "sales", recordId, {
+              user_agent: navigator.userAgent,
+            })) === "REPRINT";
+        }
+      } catch (auditError) {
+        if (
+          !isMissingSchemaRpcError(auditError, "log_document_event") &&
+          !isMissingSchemaTableError(auditError, "audit_logs")
+        ) {
+          throw auditError;
+        }
       }
     }
   }

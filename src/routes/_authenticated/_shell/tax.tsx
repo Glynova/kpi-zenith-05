@@ -1,16 +1,55 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { PageHeader } from "@/components/page-header";
+import { useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+
+import { BackHeader, FilterPills, PageStage } from "@/components/shop-ui";
+import { EJournalAuditPanel } from "@/components/tax/ejournal-audit-panel";
+import {
+  BooksOfAccountsPanel,
+  CasControlsAndDocsPanel,
+  ReliefSlspPanel,
+  ReturnsAndPeriodsPanel,
+} from "@/components/tax/tax-hub-panels";
+import { TaxSettingsPanel } from "@/components/tax/tax-settings-panel";
+import { WithholdingCompliancePanel } from "@/components/tax/withholding-compliance-panel";
+import { useShopStore } from "@/lib/shop-store";
 
 export const Route = createFileRoute("/_authenticated/_shell/tax")({
-  component: () => (
-    <div className="shop-page-gutter space-y-6">
-      <PageHeader title="Tax" />
-      <div className="shop-card space-y-3 p-6 text-sm text-muted-foreground">
-        <p>This route file was not included in the imported repository snapshot.</p>
-        <Link to="/settings" className="inline-flex font-semibold text-primary underline">
-          Open Settings
-        </Link>
-      </div>
-    </div>
-  ),
+  component: TaxHubPage,
 });
+
+type TaxTab = "books" | "returns" | "withholding" | "relief" | "ejournal" | "cas" | "settings";
+
+function TaxHubPage() {
+  const { state } = useShopStore();
+  const [tab, setTab] = useState<TaxTab>("books");
+
+  const tabs: { id: TaxTab; label: string }[] = [
+    { id: "books", label: "Books of Accounts" },
+    { id: "returns", label: "Returns & Summary" },
+    ...(state.country === "PH"
+      ? [
+          { id: "withholding" as const, label: "Withholding (EWT/CWT)" },
+          { id: "relief" as const, label: "RELIEF .DAT" },
+        ]
+      : []),
+    { id: "ejournal", label: "E-Journal" },
+    { id: "cas", label: "Audit & Docs" },
+    { id: "settings", label: "Tax Rules" },
+  ];
+
+  return (
+    <PageStage size="wide">
+      <BackHeader title="Receipts & Tax Hub" backTo="/money" />
+
+      <FilterPills<TaxTab> singleRow value={tab} onChange={setTab} options={tabs} />
+
+      {tab === "books" && <BooksOfAccountsPanel />}
+      {tab === "returns" && <ReturnsAndPeriodsPanel />}
+      {tab === "withholding" && <WithholdingCompliancePanel />}
+      {tab === "relief" && <ReliefSlspPanel />}
+      {tab === "ejournal" && <EJournalAuditPanel businessId={state.businessId} />}
+      {tab === "cas" && <CasControlsAndDocsPanel />}
+      {tab === "settings" && <TaxSettingsPanel />}
+    </PageStage>
+  );
+}

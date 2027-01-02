@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-
 import { LegalPage } from "@/components/legal-page";
 import {
+  LEGAL_ADDRESS,
   LEGAL_ENTITY_NAME,
+  LEGAL_PARENT_ENTITY,
   LEGAL_VENUE,
   SUPPORT_EMAIL,
   TERMS_EFFECTIVE,
@@ -18,56 +19,45 @@ function TermsPage() {
     <LegalPage
       docKey="terms"
       title="Terms of Service"
-      subtitle="The terms governing access to and use of Daraven ERP & POS software, cloud sync, and related services."
+      subtitle={`Service terms governing ${LEGAL_ENTITY_NAME}, operated by ${LEGAL_PARENT_ENTITY}.`}
       effectiveDate={TERMS_EFFECTIVE}
       version={TERMS_VERSION}
-      summaryTitle="Summary"
+      summaryTitle="Summary of terms"
       summaryBody={
         <p>
-          By creating an account or using Daraven, you agree to these terms on behalf of yourself or
-          your business entity. You retain ownership of your business records and transaction data.
+          Each All-Access subscription covers one active business workspace with a 14-day free
+          trial. You retain full ownership of your sales, stock, payroll, and tax records.
         </p>
       }
       sections={[
         {
-          id: "service-access",
-          title: "1. Service Access",
+          id: "service-scope",
+          title: "1. Workspace subscription",
           body: (
             <p>
-              {LEGAL_ENTITY_NAME} grants you a limited, non-exclusive right to access and use
-              Daraven for your internal business operations in accordance with your selected plan.
+              {LEGAL_ENTITY_NAME} provides POS, inventory, accounting, payroll, and tax compliance
+              software. If a subscription expires, workspaces transition to read-only access so you
+              can still print and export historical records.
             </p>
           ),
         },
         {
-          id: "accounts-and-security",
-          title: "2. Accounts & Security",
+          id: "compliance",
+          title: "2. Tax & regulatory responsibility",
           body: (
             <p>
-              You are responsible for maintaining the confidentiality of account credentials, staff
-              PINs, and permissions assigned inside your workspace.
-            </p>
-          ),
-        },
-        {
-          id: "data-and-compliance",
-          title: "3. Business Data & Compliance",
-          body: (
-            <p>
-              You remain responsible for verifying tax rates, statutory payroll deductions, and
-              regulatory filings generated from your workspace before submitting them to any
-              authority.
+              Workspace owners remain responsible for verifying local statutory tax registrations,
+              receipt disclosures, and filing obligations in their jurisdiction.
             </p>
           ),
         },
         {
           id: "governing-law",
-          title: "4. Governing Venue & Contact",
+          title: "3. Governing law & contact",
           body: (
             <p>
-              Disputes are subject to competent courts in {LEGAL_VENUE}. For support or legal
-              notices, contact{" "}
-              <a className="underline" href={`mailto:${SUPPORT_EMAIL}`}>
+              Venue for disputes is {LEGAL_VENUE}. Address: {LEGAL_ADDRESS}. Support:{" "}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
                 {SUPPORT_EMAIL}
               </a>
               .

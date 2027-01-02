@@ -1,16 +1,7 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { PageHeader } from "@/components/page-header";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_authenticated/_shell/upgrade")({
-  component: () => (
-    <div className="shop-page-gutter space-y-6">
-      <PageHeader title="Upgrade Plan" />
-      <div className="shop-card space-y-3 p-6 text-sm text-muted-foreground">
-        <p>This route file was not included in the imported repository snapshot.</p>
-        <Link to="/billing" className="inline-flex font-semibold text-primary underline">
-          Open Billing
-        </Link>
-      </div>
-    </div>
-  ),
+  beforeLoad: () => {
+    throw redirect({ to: "/billing", replace: true });
+  },
 });

@@ -5,6 +5,7 @@ import { formatCurrency, formatDate } from "@/lib/format";
 import { resolveImageSrc } from "@/lib/storage-images";
 import { logPrintEvent } from "@/lib/audit";
 import { printHtmlDocument } from "@/lib/print-frame";
+import { isMissingSchemaRpcError, isMissingSchemaTableError } from "@/lib/schema-cache-fallback";
 
 export async function printDocument({
   title,
@@ -37,17 +38,33 @@ export async function printDocument({
       db.from("business_compliance").select("*").eq("business_id", businessId).maybeSingle(),
       db.rpc("get_software_provider_settings"),
     ]);
-    if (complianceError) throw complianceError;
-    if (providerError) throw providerError;
-    compliance = (complianceRow ?? {}) as Row;
-    provider = (providerRow ?? {}) as Row;
-    const action = await logPrintEvent(
-      businessId,
-      isSaleDocument ? "sales" : "purchasing",
-      String(doc.sale_number ?? doc.invoice_number ?? doc.po_number ?? doc.id),
-      { title, user_agent: navigator.userAgent },
-    );
-    reprint = action === "REPRINT";
+    if (complianceError && !isMissingSchemaTableError(complianceError, "business_compliance")) {
+      throw complianceError;
+    }
+    if (
+      providerError &&
+      !isMissingSchemaRpcError(providerError, "get_software_provider_settings")
+    ) {
+      throw providerError;
+    }
+    compliance = ((complianceError ? null : complianceRow) ?? {}) as Row;
+    provider = ((providerError ? null : providerRow) ?? {}) as Row;
+    try {
+      const action = await logPrintEvent(
+        businessId,
+        isSaleDocument ? "sales" : "purchasing",
+        String(doc.sale_number ?? doc.invoice_number ?? doc.po_number ?? doc.id),
+        { title, user_agent: navigator.userAgent },
+      );
+      reprint = action === "REPRINT";
+    } catch (auditError) {
+      if (
+        !isMissingSchemaRpcError(auditError, "log_document_event") &&
+        !isMissingSchemaTableError(auditError, "audit_logs")
+      ) {
+        throw auditError;
+      }
+    }
   }
   const documentTitle = isSaleDocument
     ? String(compliance.invoice_title ?? "SALES INVOICE")

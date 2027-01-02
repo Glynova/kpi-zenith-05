@@ -5,6 +5,7 @@ import {
   extractMissingSchemaColumn,
   extractMissingSchemaTable,
   isMissingSchemaColumnError,
+  isMissingSchemaRpcError,
   isMissingSchemaTableError,
   isMissingZReadingRegisterColumnError,
   OPTIONAL_PRODUCT_SCHEMA_COLUMNS,
@@ -286,5 +287,29 @@ describe("schema-cache-fallback helpers", () => {
       expect(res.error).toBeTruthy();
       expect(res.strippedColumns).toEqual([]);
     }
+  });
+
+  it("detects missing RPC functions from PostgREST PGRST202 and Postgres 42883 errors", () => {
+    const pgrst202 = {
+      code: "PGRST202",
+      details:
+        "Searched for the function public.get_software_provider_settings without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.",
+      hint: null,
+      message:
+        "Could not find the function public.get_software_provider_settings without parameters in the schema cache",
+    };
+    expect(isMissingSchemaRpcError(pgrst202)).toBe(true);
+    expect(isMissingSchemaRpcError(pgrst202, "get_software_provider_settings")).toBe(true);
+    expect(isMissingSchemaRpcError(pgrst202, "other_rpc")).toBe(true);
+
+    const pg42883 = {
+      code: "42883",
+      message: "function public.get_software_provider_settings() does not exist",
+    };
+    expect(isMissingSchemaRpcError(pg42883, "get_software_provider_settings")).toBe(true);
+
+    const rlsError = { code: "42501", message: "permission denied for function" };
+    expect(isMissingSchemaRpcError(rlsError)).toBe(false);
+    expect(isMissingSchemaRpcError(null)).toBe(false);
   });
 });

@@ -1,19 +1,24 @@
 import { createFileRoute } from "@tanstack/react-router";
-
-import { DaravenLandingPage } from "@/components/landing/daraven-landing-page";
-import { buildPublicPageHead } from "@/lib/seo";
+import { SolutionOverviewPage } from "@/components/landing/solution-page";
 
 export const Route = createFileRoute("/inventory-management-software-philippines")({
-  head: () =>
-    buildPublicPageHead({
-      title: "Inventory Management Software Philippines — Daraven ERP & POS",
-      description:
-        "BIR-ready POS, FIFO/AVCO inventory management, accounting, and payroll built for Philippine retail, F&B, and wholesale teams.",
-      path: "/inventory-management-software-philippines",
-    }),
-  component: PhilippinesLandingPage,
+  component: InventoryPhilippinesPage,
 });
 
-function PhilippinesLandingPage() {
-  return <DaravenLandingPage region="philippines" />;
+function InventoryPhilippinesPage() {
+  return (
+    <SolutionOverviewPage
+      eyebrow="Philippines Retail, F&B & Wholesale"
+      title="Inventory, POS & BIR CAS compliance in one workspace"
+      summary="Built for Philippine businesses needing offline POS, FIFO/AVCO costing, GCash/QR Ph payments, Senior & PWD VAT exemptions, X/Z-Readings, E-Journal, and EWT/CWT Form 2307."
+      highlights={[
+        "VAT-registered, Non-VAT 3%/8%, and VAT-exempt sales & receipts",
+        "PTU, MIN, and POS supplier accreditation disclosures on receipts",
+        "RELIEF SLS & SLP .DAT exports and BIR books of accounts",
+        "Time Clock, PH statutory payroll (SSS/PhilHealth/Pag-IBIG/WTax), and payslips",
+      ]}
+      statValue="100%"
+      statLabel="ready for offline & branch ops"
+    />
+  );
 }

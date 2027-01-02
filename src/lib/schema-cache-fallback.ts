@@ -180,6 +180,39 @@ export function isMissingSchemaTableError(error: unknown, tableName?: string): b
 }
 
 /**
+ * Detects whether an error indicates a missing database RPC function in PostgREST (PGRST202)
+ * or PostgreSQL (42883), optionally scoped to a specific function name.
+ */
+export function isMissingSchemaRpcError(error: unknown, functionName?: string): boolean {
+  if (!error) return false;
+  const { code, message } = readErrorParts(error);
+  const lower = message.toLowerCase();
+
+  if (functionName) {
+    const fn = functionName.trim().toLowerCase().replace(/^public\./, "");
+    const mentionsFn =
+      lower.includes(`public.${fn}`) ||
+      lower.includes(`function ${fn}`) ||
+      lower.includes(`'${fn}'`) ||
+      lower.includes(`"${fn}"`);
+    if (mentionsFn) {
+      return (
+        code === "PGRST202" ||
+        code === "42883" ||
+        /could not find the function|does not exist|schema cache/i.test(message)
+      );
+    }
+  }
+
+  return (
+    code === "PGRST202" ||
+    code === "42883" ||
+    /could not find the function/i.test(message) ||
+    /function\s+.+\s+does not exist/i.test(message)
+  );
+}
+
+/**
  * Retries a Supabase insert/upsert/update by removing only the exact column(s)
  * reported missing from the PostgREST schema cache (bounded retry loop).
  */

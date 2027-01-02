@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-
 import { SolutionOverviewPage } from "@/components/landing/solution-page";
 
 export const Route = createFileRoute("/global-tax-compliance")({
@@ -9,17 +8,17 @@ export const Route = createFileRoute("/global-tax-compliance")({
 function GlobalTaxCompliancePage() {
   return (
     <SolutionOverviewPage
-      eyebrow="Tax & Compliance"
-      title="Global Tax & BIR CAS Readiness"
-      summary="Country-ready tax profiles, withholding tax tracking, VAT/GST summaries, immutable audit logs, and export-ready reports built for accountants."
+      eyebrow="Global Tax & Compliance"
+      title="Country packs built into checkout and books"
+      summary="Data-driven tax calculation across Philippines BIR CAS (X/Z-Readings, E-Journal, RELIEF .DAT, EWT/CWT Form 2307), Singapore GST, US Sales Tax, and custom VAT/GST regimes."
       highlights={[
-        "Multi-country VAT, GST, and sales tax code configuration",
-        "BIR CAS-ready sales invoice series and tax exports",
-        "Withholding tax tracking and 2307 certificate workflow",
-        "Period closing locks and row-level audit trails",
+        "Transaction, customer, item, business, and country tax resolution",
+        "Frozen per-sale tax snapshots and compliant receipt disclosures",
+        "Sales journal, purchase book, cash books, and formula-safe exports",
+        "Withholding tax ATC master table, Form 2307, and SAWT alphalists",
       ]}
-      statValue="24/7"
-      statLabel="Audit-ready reporting"
+      statValue="35+"
+      statLabel="jurisdiction packs & presets"
     />
   );
 }
