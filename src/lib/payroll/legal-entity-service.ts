@@ -1,5 +1,9 @@
+import { isMissingSchemaTableError } from "@/lib/schema-cache-fallback";
+
 import { PAYROLL_TABLES } from "./engine-flag";
 import type { PayrollProfileDbClient } from "./profile-repository";
+
+const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 
 export interface LegalEntitySummary {
   id: string;
@@ -28,6 +32,7 @@ export interface SaveLegalEntityInput {
   fiscalYearStartMonth?: number;
   fiscalYearStartDay?: number;
   isDefault?: boolean;
+  existingEmploymentCount?: number;
 }
 
 export const COMMON_PAYROLL_COUNTRIES: ReadonlyArray<{
@@ -65,6 +70,48 @@ export const COMMON_CURRENCY_OPTIONS: readonly string[] = [
   "KWD",
   "AED",
 ];
+
+function readErrorCode(error: unknown): string {
+  if (!error || typeof error !== "object") return "";
+  const rec = error as Record<string, unknown>;
+  return typeof rec.code === "string" ? rec.code : "";
+}
+
+function readErrorMessage(error: unknown): string {
+  if (!error) return "unknown error";
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  const rec = error as Record<string, unknown>;
+  return typeof rec.message === "string" ? rec.message : String(error);
+}
+
+/**
+ * Formats Postgres / PostgREST errors for legal entity operations into actionable messages
+ * while preserving missing-table text so schema setup detection stays reliable.
+ */
+export function formatLegalEntityDbError(action: string, error: unknown): string {
+  const code = readErrorCode(error);
+  const raw = readErrorMessage(error);
+  if (isMissingSchemaTableError(error, PAYROLL_TABLES.legalEntities)) {
+    return `Could not ${action}: ${raw}`;
+  }
+  if (code === "23505") {
+    if (/legal_entities_business_code_uniq|\(business_id,\s*code\)|\bcode\b/i.test(raw)) {
+      return "An entity with that code already exists in this workspace. Choose a unique entity code.";
+    }
+    if (/one_default/i.test(raw)) {
+      return "Another legal entity is already marked as the default. Refresh and try again.";
+    }
+    return `Could not ${action}: duplicate legal entity record.`;
+  }
+  if (code === "42501" || /row-level security/i.test(raw)) {
+    return "Only workspace owners or admins can manage legal entities.";
+  }
+  if (code === "23503") {
+    return "This legal entity is still linked to employees or payslips and cannot be deleted yet. Reassign them first.";
+  }
+  return `Could not ${action}: ${raw}`;
+}
 
 function cleanNullableUpper(raw?: string | null, pattern?: RegExp): string | null {
   const clean = String(raw ?? "")
@@ -122,7 +169,7 @@ export async function listLegalEntitiesWithCounts(
   ]);
 
   if (entitiesRes.error) {
-    throw new Error(`Could not load legal entities: ${entitiesRes.error.message}`);
+    throw new Error(formatLegalEntityDbError("load legal entities", entitiesRes.error));
   }
 
   const counts = new Map<string, number>();
@@ -204,12 +251,36 @@ export async function saveLegalEntity(
     ...(typeof input.isDefault === "boolean" ? { is_default: input.isDefault } : {}),
   };
 
+  let previousDefaultId: string | null = null;
   if (input.isDefault) {
-    await client
+    const excludeId = input.id ?? ZERO_UUID;
+    const prevRes = await client
       .from(PAYROLL_TABLES.legalEntities)
-      .update({ is_default: false })
+      .select("id")
       .eq("business_id", input.businessId)
-      .neq("id", input.id ?? "00000000-0000-0000-0000-000000000000");
+      .eq("is_default", true)
+      .neq("id", excludeId);
+
+    if (prevRes.error) {
+      throw new Error(formatLegalEntityDbError("update default legal entity", prevRes.error));
+    }
+
+    const prevRow = Array.isArray(prevRes.data)
+      ? (prevRes.data[0] as Record<string, unknown> | undefined)
+      : undefined;
+    if (prevRow?.id) {
+      previousDefaultId = String(prevRow.id);
+      const clearRes = await client
+        .from(PAYROLL_TABLES.legalEntities)
+        .update({ is_default: false })
+        .eq("business_id", input.businessId)
+        .eq("is_default", true)
+        .neq("id", excludeId);
+
+      if (clearRes.error) {
+        throw new Error(formatLegalEntityDbError("update default legal entity", clearRes.error));
+      }
+    }
   }
 
   const query = input.id
@@ -227,7 +298,18 @@ export async function saveLegalEntity(
     .single();
 
   if (error || !data) {
-    throw new Error(`Could not save legal entity: ${error?.message ?? "unknown error"}`);
+    if (previousDefaultId) {
+      try {
+        await client
+          .from(PAYROLL_TABLES.legalEntities)
+          .update({ is_default: true })
+          .eq("business_id", input.businessId)
+          .eq("id", previousDefaultId);
+      } catch {
+        // Best-effort restore; preserve original save error below.
+      }
+    }
+    throw new Error(formatLegalEntityDbError("save legal entity", error ?? "unknown error"));
   }
 
   const row = data as Record<string, unknown>;
@@ -254,7 +336,7 @@ export async function saveLegalEntity(
     fiscalYearStartMonth: Number(row.fiscal_year_start_month ?? 1) || 1,
     fiscalYearStartDay: Number(row.fiscal_year_start_day ?? 1) || 1,
     isDefault: Boolean(row.is_default),
-    employmentCount: 0,
+    employmentCount: input.id ? Math.max(0, input.existingEmploymentCount ?? 0) : 0,
     needsCountryConfirmation: savedCountry === null,
   };
 }
@@ -290,7 +372,7 @@ export async function confirmLegalEntityCountry(
     .eq("id", params.legalEntityId);
 
   if (error) {
-    throw new Error(`Could not confirm payroll country: ${error.message}`);
+    throw new Error(formatLegalEntityDbError("confirm payroll country", error));
   }
 }
 
@@ -306,8 +388,8 @@ export async function deleteLegalEntity(
     .eq("legal_entity_id", legalEntityId)
     .limit(1);
 
-  if (countErr) {
-    throw new Error(`Could not verify legal entity references: ${countErr.message}`);
+  if (countErr && !isMissingSchemaTableError(countErr, PAYROLL_TABLES.employments)) {
+    throw new Error(formatLegalEntityDbError("verify legal entity references", countErr));
   }
   if (Array.isArray(employments) && employments.length > 0) {
     throw new Error(
@@ -322,6 +404,6 @@ export async function deleteLegalEntity(
     .eq("id", legalEntityId);
 
   if (error) {
-    throw new Error(`Could not delete legal entity: ${error.message}`);
+    throw new Error(formatLegalEntityDbError("delete legal entity", error));
   }
 }

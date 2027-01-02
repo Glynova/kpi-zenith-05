@@ -17,7 +17,6 @@ import {
   Type,
   HelpCircle,
   RefreshCw,
-  Users,
   Wifi,
   WifiOff,
   CloudOff,
@@ -76,7 +75,6 @@ import {
   planDefaultLegalEntitySync,
   sanitizeIsoCountryCode,
 } from "@/lib/payroll-entity-autosync";
-import { ROLE_LABEL } from "@/lib/permissions";
 import { usePWAInstall, usePwa } from "@/lib/pwa";
 import { isMissingSchemaTableError } from "@/lib/schema-cache-fallback";
 import { useShopStore, type ShopLanguage } from "@/lib/shop-store";
@@ -131,24 +129,27 @@ function SettingsPage() {
   const [busy, setBusy] = useState(false);
 
   const qc = useQueryClient();
+  const effectiveBusinessId = ctxBusinessId ?? state.businessId ?? "";
+  const activeRole = ctxRole ?? state.businessRole;
+
   const { data: storeTaxProfile } = useQuery({
-    queryKey: ["store-tax-profile", state.businessId],
-    enabled: !!state.businessId && (sub === "menu" || sub === "entities"),
+    queryKey: ["store-tax-profile", effectiveBusinessId],
+    enabled: !!effectiveBusinessId && (sub === "menu" || sub === "entities"),
     staleTime: 2 * 60_000,
-    queryFn: () => loadStoreTaxSetupProfile(state.businessId!),
+    queryFn: () => loadStoreTaxSetupProfile(effectiveBusinessId),
   });
   const { data: taxWorkspace } = useQuery({
-    queryKey: ["tax-workspace", state.businessId],
-    enabled: !!state.businessId && sub === "printer",
-    queryFn: () => loadBusinessTaxWorkspace(state.businessId!),
+    queryKey: ["tax-workspace", effectiveBusinessId],
+    enabled: !!effectiveBusinessId && sub === "printer",
+    queryFn: () => loadBusinessTaxWorkspace(effectiveBusinessId),
   });
   const activeTaxProfile = storeTaxProfile?.profile ?? taxWorkspace?.profile;
   const prefetchStoreTaxProfile = () => {
-    if (!state.businessId) return;
+    if (!effectiveBusinessId) return;
     void qc.prefetchQuery({
-      queryKey: ["store-tax-profile", state.businessId],
+      queryKey: ["store-tax-profile", effectiveBusinessId],
       staleTime: 2 * 60_000,
-      queryFn: () => loadStoreTaxSetupProfile(state.businessId!),
+      queryFn: () => loadStoreTaxSetupProfile(effectiveBusinessId),
     });
   };
   const {
@@ -159,16 +160,15 @@ function SettingsPage() {
     isSuccess: legalEntitiesSuccess,
     refetch: refetchLegalEntities,
   } = useQuery<LegalEntitySummary[]>({
-    queryKey: ["legal-entities", state.businessId],
+    queryKey: ["legal-entities", effectiveBusinessId],
     enabled:
-      !!state.businessId && hasConfiguredSupabaseEnv() && (sub === "menu" || sub === "entities"),
-    queryFn: () => listLegalEntitiesWithCounts(db as never, state.businessId!),
+      !!effectiveBusinessId && hasConfiguredSupabaseEnv() && (sub === "menu" || sub === "entities"),
+    queryFn: () => listLegalEntitiesWithCounts(db as never, effectiveBusinessId),
     retry: (failureCount, error) =>
       !isMissingSchemaTableError(error, "legal_entities") && failureCount < 1,
   });
   const missingLegalEntitiesTable = isMissingSchemaTableError(legalEntitiesError, "legal_entities");
   const autoSyncedEntityKeysRef = useRef<Set<string>>(new Set());
-  const [autoSyncVersion, setAutoSyncVersion] = useState(0);
 
   // Account form (Y11)
   const [userName, setUserName] = useState<string | null>(null);
@@ -194,18 +194,17 @@ function SettingsPage() {
     }
   }, [redirectTargetTab, tab, entity, navigate]);
 
-  const activeRoleForSync = ctxRole ?? state.businessRole;
   const canAutoSyncEntities =
-    canConfirmPayrollCountry(activeRoleForSync) &&
+    canConfirmPayrollCountry(activeRole) &&
     !isReadOnly &&
     hasConfiguredSupabaseEnv() &&
-    !!state.businessId &&
+    !!effectiveBusinessId &&
     legalEntitiesSuccess &&
     !missingLegalEntitiesTable &&
     (sub === "menu" || sub === "entities");
 
   useEffect(() => {
-    if (!canAutoSyncEntities || !state.businessId) return;
+    if (!canAutoSyncEntities || !effectiveBusinessId) return;
 
     const sourceLegalName = activeTaxProfile?.legalEntityName?.trim() || state.shopName;
     const sourceCountry =
@@ -225,7 +224,7 @@ function SettingsPage() {
         is_default: row.isDefault,
       })),
       {
-        businessId: state.businessId,
+        businessId: effectiveBusinessId,
         legalName: sourceLegalName,
         countryCode: sourceCountry,
         currencyCode: sourceCurrency,
@@ -233,21 +232,20 @@ function SettingsPage() {
     );
     if (plan.action === "noop") return;
 
-    const syncKey = `${state.businessId}:${sourceLegalName}:${sourceCountry ?? ""}:${sourceCurrency ?? ""}`;
+    const syncKey = `${effectiveBusinessId}:${sourceLegalName}:${sourceCountry ?? ""}:${sourceCurrency ?? ""}`;
     if (autoSyncedEntityKeysRef.current.has(syncKey)) return;
     autoSyncedEntityKeysRef.current.add(syncKey);
 
     let cancelled = false;
     void ensureDefaultLegalEntityFromBusiness(db, {
-      businessId: state.businessId,
+      businessId: effectiveBusinessId,
       legalName: sourceLegalName,
       countryCode: sourceCountry,
       currencyCode: sourceCurrency,
     }).then((res) => {
       if (cancelled) return;
       if (res.status === "created" || res.status === "updated") {
-        setAutoSyncVersion((v) => v + 1);
-        void qc.invalidateQueries({ queryKey: ["legal-entities", state.businessId] });
+        void qc.invalidateQueries({ queryKey: ["legal-entities", effectiveBusinessId] });
         toast.success("Default legal entity synced from your business setup.");
       }
     });
@@ -257,9 +255,9 @@ function SettingsPage() {
     };
   }, [
     canAutoSyncEntities,
+    effectiveBusinessId,
     legalEntities,
     qc,
-    state.businessId,
     state.country,
     state.currencyCode,
     state.shopName,
@@ -276,8 +274,6 @@ function SettingsPage() {
     );
   }
 
-  const activeRole = ctxRole ?? state.businessRole;
-  const effectiveBusinessId = ctxBusinessId ?? state.businessId ?? "";
   const canManageBrand = canConfirmPayrollCountry(activeRole);
   const effectiveUserName = userName ?? state.userName;
   const effectiveUserPhone = userPhone ?? state.userPhone;
@@ -345,14 +341,11 @@ function SettingsPage() {
               });
             }}
           />
-        ) : legalEntitiesPending && !!state.businessId && hasConfiguredSupabaseEnv() ? (
-          <ShopLoadingState />
         ) : (
           <LegalEntitiesPanel
-            key={autoSyncVersion}
             businessId={effectiveBusinessId || null}
             canManage={canManageBrand && !isReadOnly}
-            userRole={ctxRole}
+            userRole={activeRole}
             focusEntityId={entity ?? null}
             fallbackBusinessName={state.shopName}
             fallbackCountry={
@@ -360,8 +353,23 @@ function SettingsPage() {
               sanitizeIsoCountryCode(activeTaxProfile?.countryCode)
             }
             fallbackCurrency={state.currency}
+            entities={legalEntities}
+            loading={legalEntitiesPending && !!effectiveBusinessId && hasConfiguredSupabaseEnv()}
+            loadError={
+              legalEntitiesError
+                ? legalEntitiesError instanceof Error
+                  ? legalEntitiesError.message
+                  : "Could not load legal entities."
+                : null
+            }
+            onRetry={() => {
+              void refetchLegalEntities();
+            }}
             onEntitiesChanged={(rows) => {
-              qc.setQueryData(["legal-entities", state.businessId], rows);
+              qc.setQueryData(["legal-entities", effectiveBusinessId], rows);
+            }}
+            onMutated={async () => {
+              await qc.invalidateQueries({ queryKey: ["legal-entities", effectiveBusinessId] });
             }}
           />
         )}
@@ -1002,23 +1010,6 @@ function SettingsPage() {
             Account &amp; records
           </h2>
           <GroupCard>
-            <ListRow
-              onClick={() => setSub("team")}
-              leading={
-                <IconTile tone="blue">
-                  <Users className="size-5" />
-                </IconTile>
-              }
-              title="Team & access"
-              trailing={
-                activeRole ? (
-                  <StatusPill tone={canManageBrand ? "blue" : "slate"}>
-                    {ROLE_LABEL[activeRole] ?? activeRole}
-                  </StatusPill>
-                ) : undefined
-              }
-              showChevron
-            />
             <ListRow
               onClick={() => setSub("account")}
               leading={
